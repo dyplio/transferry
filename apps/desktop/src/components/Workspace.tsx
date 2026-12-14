@@ -240,7 +240,7 @@ export function Workspace({
     const items: MenuItem[] = [];
     if (single?.kind === "directory") items.push({ label: "Open", onSelect: () => directory.open(single.path) });
     if (single?.kind === "file" && pane === "remote") {
-      items.push({ label: "Open", shortcut: shortcuts.open, onSelect: () => openRemoteFile(single) });
+      items.push({ label: "Edit", shortcut: shortcuts.open, onSelect: () => openRemoteFile(single) });
     }
     if (single?.kind === "directory" && pane === "remote") {
       items.push({
@@ -250,11 +250,14 @@ export function Workspace({
     }
     if (pane === "remote") {
       items.push({
-        label: showLocal ? "Download Here" : "Download",
+        label: showLocal ? `Download to “${folderName(local.listing?.crumbs, thisComputer)}”` : "Download",
         onSelect: () => void download(selected, showLocal),
       });
     } else {
-      items.push({ label: "Upload", onSelect: () => void upload(selected.map((entry) => entry.path)) });
+      items.push({
+        label: `Upload to “${folderName(remote.listing?.crumbs, title)}”`,
+        onSelect: () => void upload(selected.map((entry) => entry.path)),
+      });
     }
     items.push("separator", {
       label: "Rename…",
@@ -614,6 +617,12 @@ const DividerLine = () => (
 );
 
 const SHOWN_CRUMBS = 4;
+
+/** The name of the folder a pane shows, as menus name it; the root goes by the pane's own name. */
+function folderName(crumbs: Crumb[] | undefined, root: string) {
+  const name = crumbs?.at(-1)?.name;
+  return !name || name === "/" ? root : name;
+}
 
 function Breadcrumbs({ label, crumbs, onOpen }: { label: string; crumbs: Crumb[]; onOpen: (path: string) => void }) {
   // The root is represented by the label.
