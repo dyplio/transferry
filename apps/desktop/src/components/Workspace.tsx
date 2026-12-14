@@ -31,8 +31,8 @@ import { Splitter } from "./Splitter";
 
 const thisComputer = isMac ? "This Mac" : navigator.userAgent.includes("Windows") ? "This PC" : "This computer";
 const shortcuts = isMac
-  ? { delete: "⌘⌫", deletePermanently: "⌥⌘⌫", newFolder: "⇧⌘N", refresh: "⌘R" }
-  : { delete: "Del", deletePermanently: "Shift+Del", newFolder: "Ctrl+Shift+N", refresh: "Ctrl+R" };
+  ? { delete: "⌘⌫", deletePermanently: "⌥⌘⌫", newFolder: "⇧⌘N", refresh: "⌘R", open: "⌘↓" }
+  : { delete: "Del", deletePermanently: "Shift+Del", newFolder: "Ctrl+Shift+N", refresh: "Ctrl+R", open: "Ctrl+↓" };
 
 const DEFAULT_LOCAL_SHARE = 50;
 
@@ -182,6 +182,11 @@ export function Workspace({
     if (choice) await report(api.download(session.id, remoteFiles, path, choice));
   }
 
+  /** Downloads the file into the app's cache and opens it there; each save uploads it again. */
+  function openRemoteFile(file: DirEntry) {
+    void report(api.openRemoteFile(session.id, file.path));
+  }
+
   const selectedRemote = (remote.listing?.entries ?? []).filter((entry) => remoteSelection.has(entry.path));
   const selectedLocal = (local.listing?.entries ?? []).filter((entry) => localSelection.has(entry.path));
 
@@ -214,7 +219,12 @@ export function Workspace({
     if (command === "rename") files.rename(pane);
     else if (command === "delete") files.remove(pane);
     else if (command === "deletePermanently") files.remove(pane, true);
-    else files.newFolder(pane);
+    else if (command === "newFolder") files.newFolder(pane);
+    else if (pane === "remote") {
+      const [file, ...others] = selectedRemote;
+      if (command === "open" && file && others.length === 0) openRemoteFile(file);
+      else if (command === "download") void download(selectedRemote, showLocal);
+    }
   }
 
   function menuItems(pane: PaneId, onEntry: boolean): MenuItem[] {
@@ -229,6 +239,9 @@ export function Workspace({
     const single = selected.length === 1 ? selected[0] : null;
     const items: MenuItem[] = [];
     if (single?.kind === "directory") items.push({ label: "Open", onSelect: () => directory.open(single.path) });
+    if (single?.kind === "file" && pane === "remote") {
+      items.push({ label: "Open", shortcut: shortcuts.open, onSelect: () => openRemoteFile(single) });
+    }
     if (single?.kind === "directory" && pane === "remote") {
       items.push({
         label: "Open in New Tab",

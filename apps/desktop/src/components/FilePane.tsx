@@ -36,7 +36,8 @@ interface Props {
   onOpenInNewTab?: (path: string) => void;
 }
 
-export type PaneCommand = "rename" | "delete" | "deletePermanently" | "newFolder";
+/** `open` opens the selected file in another app (⌘↓), `download` is a double-click on a file. */
+export type PaneCommand = "rename" | "delete" | "deletePermanently" | "newFolder" | "open" | "download";
 
 const DRAG_THRESHOLD = 5;
 const isMac = navigator.userAgent.includes("Mac");
@@ -173,7 +174,10 @@ export function FilePane({
   }
 
   function open(entry: DirEntry, inNewTab = false) {
-    if (entry.kind !== "directory" && entry.kind !== "symlink") return;
+    if (entry.kind !== "directory" && entry.kind !== "symlink") {
+      onCommand("download");
+      return;
+    }
     if (inNewTab && onOpenInNewTab) onOpenInNewTab(entry.path);
     else directory.open(entry.path);
   }
@@ -223,6 +227,11 @@ export function FilePane({
       onSelectionChange(new Set(visible.map((entry) => entry.path)));
     } else if (event.key === "Enter" && selected.length === 1) {
       open(selected[0]);
+    } else if (event.key === "ArrowDown" && (isMac ? event.metaKey : event.ctrlKey) && selected.length === 1) {
+      // ⌘↓ opens, as in the Finder: a folder here, a file in the app that edits it.
+      event.preventDefault();
+      if (selected[0].kind === "directory" || selected[0].kind === "symlink") open(selected[0]);
+      else onCommand("open");
     } else if (event.key === "F2" && selected.length === 1) {
       event.preventDefault();
       onCommand("rename");

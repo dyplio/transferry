@@ -30,7 +30,7 @@ Transferry aims to be a file transfer client that is:
 | Saved connections with passwords in the system keychain | 🚧 in progress |
 | FTP / FTPS | 📋 planned |
 | S3 and S3-compatible storage | 📋 planned |
-| Edit remote files in your local editor | 💭 idea |
+| Edit remote files in your local editor | 🚧 in progress |
 | Finder integration (File Provider) | 💭 idea |
 
 ## Architecture

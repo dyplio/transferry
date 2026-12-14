@@ -27,6 +27,7 @@ apple-native-keyring-store = { version = "1", features = ["keychain"] }
 async-trait = "0.1"
 clap = { version = "4.6", features = ["derive", "env"] }
 keyring-core = "1"
+notify-debouncer-mini = "0.8"
 russh = "0.66"
 russh-sftp = "4"
 rpassword = "7"

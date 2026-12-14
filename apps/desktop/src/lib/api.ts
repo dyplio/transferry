@@ -243,6 +243,8 @@ export const api = {
     localDir: string | null,
     onConflict: Conflict,
   ) => invoke<void>("download", { sessionId, remoteFiles, localDir, onConflict }),
+  /** Opens a remote file in the app the system opens it with; saving it there uploads it again. */
+  openRemoteFile: (sessionId: number, path: string) => invoke<void>("open_remote_file", { sessionId, path }),
   /** Queues a failed or cancelled transfer again, continuing where it stopped. */
   retryTransfer: (
     connectionId: number,

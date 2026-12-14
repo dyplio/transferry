@@ -1,4 +1,5 @@
 mod activity;
+mod edits;
 mod error;
 mod files;
 mod local;
@@ -11,6 +12,7 @@ mod settings;
 mod transfers;
 
 use activity::ActivityLog;
+use edits::Edits;
 use files::Deletions;
 use secrets::Secrets;
 use sessions::Sessions;
@@ -26,6 +28,7 @@ pub fn run() {
         .manage(ActivityLog::default())
         .manage(Secrets::default())
         .manage(Deletions::default())
+        .manage(Edits::default())
         .setup(|app| {
             app.manage(SettingsStore::load(app.handle()));
             Ok(())
@@ -67,6 +70,7 @@ pub fn run() {
             transfers::resume_all_transfers,
             transfers::cancel_transfer,
             transfers::cancel_all_transfers,
+            edits::open_remote_file,
             activity::activity_log,
             activity::clear_activity_log,
             settings::get_settings,
