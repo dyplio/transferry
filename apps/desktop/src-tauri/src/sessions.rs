@@ -109,9 +109,10 @@ pub async fn connect(
     request: ConnectRequest,
     app: AppHandle,
     sessions: State<'_, Sessions>,
-    settings: State<'_, SettingsStore>,
+    store: State<'_, SettingsStore>,
 ) -> Result<SessionInfo, CommandError> {
-    let settings = settings.get();
+    let settings = store.get();
+    let limits = store.limits();
     let known_hosts =
         SftpConfig::default_known_hosts().ok_or_else(|| CommandError::other("could not find the home directory"))?;
     let label = format!("{}@{}", request.username, request.host);
@@ -194,7 +195,7 @@ pub async fn connect(
 
     let id = sessions.next_id.fetch_add(1, Ordering::Relaxed);
     let backend: Arc<dyn Backend> = Arc::new(backend);
-    let (transfers, events) = Transfers::new(backend.clone(), settings.concurrent_transfers);
+    let (transfers, events) = Transfers::with_limits(backend.clone(), settings.concurrent_transfers, limits);
     crate::transfers::forward_events(app, id, label.clone(), events);
 
     let session = Arc::new(Session {

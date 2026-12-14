@@ -99,14 +99,17 @@ export function NameDialog({ request, onClose }: { request: NameRequest; onClose
 export interface DeleteRequest {
   names: string[];
   hasFolders: boolean;
+  /** On this computer, where the usual way to delete is the Trash. Otherwise on the server, which has none. */
+  skipsTrash: boolean;
   confirm: () => void;
 }
 
 const SHOWN_NAMES = 5;
 
-/** Confirms deleting from the server, which has no trash to restore from. */
+/** Confirms deleting for good, with nothing to restore from afterwards. */
 export function DeleteDialog({ request, onClose }: { request: DeleteRequest; onClose: () => void }) {
-  const { names, hasFolders, confirm } = request;
+  const { names, hasFolders, skipsTrash, confirm } = request;
+  const subject = names.length === 1 ? `“${names[0]}”` : plural(names.length, "item");
   // Deleting cannot be undone, so Enter must not do it.
   const cancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => cancelRef.current?.focus(), []);
@@ -122,11 +125,13 @@ export function DeleteDialog({ request, onClose }: { request: DeleteRequest; onC
         className="card flex w-[380px] flex-col gap-3 rounded-[20px] p-[22px]"
       >
         <h2 id="delete-title" className="text-[17px] font-semibold wrap-anywhere">
-          {names.length === 1 ? `Delete “${names[0]}”?` : `Delete ${plural(names.length, "item")}?`}
+          {skipsTrash ? `Delete ${subject} immediately?` : `Delete ${subject}?`}
         </h2>
         <p id="delete-description" className="text-[13px] leading-normal text-(--muted)">
           {hasFolders ? "Folders are deleted with everything inside them. " : ""}
-          This happens on the server and cannot be undone.
+          {skipsTrash
+            ? "This skips the Trash and cannot be undone."
+            : "This happens on the server and cannot be undone."}
         </p>
         {names.length > 1 && (
           <ul className="rounded-[10px] bg-(--hover) px-3 py-2 text-xs">

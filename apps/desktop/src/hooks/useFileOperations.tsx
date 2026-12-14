@@ -10,15 +10,15 @@ export interface PaneOperations {
   directory: Directory;
   selected: DirEntry[];
   select: (paths: string[]) => void;
-  /** Deleting moves to the Trash, so it needs no confirmation. */
-  trash: boolean;
   /** These return the path of the new or renamed entry. */
   createDirectory: (directory: string, name: string) => Promise<string>;
   createFile: (directory: string, name: string) => Promise<string>;
   rename: (path: string, name: string) => Promise<string>;
   move: (paths: string[], directory: string) => Promise<void>;
-  /** Reports the number of entries removed so far, where the pane can tell. */
+  /** Deletes for good, so it asks first. Reports the number of entries removed so far, where the pane can tell. */
   remove: (paths: string[], onProgress: (removed: number) => void) => Removal;
+  /** Where the pane has a Trash, deleting moves there by default: that can be undone, so it needs no confirmation. */
+  trash?: (paths: string[]) => Promise<void>;
 }
 
 export interface Removal {
@@ -86,11 +86,16 @@ export function useFileOperations(panes: Record<PaneId, PaneOperations>, onError
     });
   }
 
-  function remove(pane: PaneId) {
+  /** Moves to the Trash where the pane has one, unless `permanently`. */
+  function remove(pane: PaneId, permanently = false) {
     const { selected, trash } = panes[pane];
     if (selected.length === 0) return;
     const paths = selected.map((entry) => entry.path);
     const label = selected.length === 1 ? `“${selected[0].name}”` : plural(selected.length, "item");
+    if (trash && !permanently) {
+      void run(pane, { label: `Moving ${label} to the Trash…` }, () => trash(paths));
+      return;
+    }
     const go = () => {
       const removal = panes[pane].remove(paths, (removed) =>
         setBusy(
@@ -103,7 +108,7 @@ export function useFileOperations(panes: Record<PaneId, PaneOperations>, onError
       );
       const { cancel } = removal;
       const status: Busy = {
-        label: trash ? `Moving ${label} to the Trash…` : `Deleting ${label}…`,
+        label: `Deleting ${label}…`,
         cancel:
           cancel &&
           (() => {
@@ -113,15 +118,12 @@ export function useFileOperations(panes: Record<PaneId, PaneOperations>, onError
       };
       void run(pane, status, () => removal.done);
     };
-    if (trash) {
-      go();
-    } else {
-      setDeleteRequest({
-        names: selected.map((entry) => entry.name),
-        hasFolders: selected.some((entry) => entry.kind === "directory"),
-        confirm: go,
-      });
-    }
+    setDeleteRequest({
+      names: selected.map((entry) => entry.name),
+      hasFolders: selected.some((entry) => entry.kind === "directory"),
+      skipsTrash: trash !== undefined,
+      confirm: go,
+    });
   }
 
   function move(pane: PaneId, entries: DirEntry[], folder: string) {

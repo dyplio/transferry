@@ -356,6 +356,24 @@ pub async fn trash_local(paths: Vec<PathBuf>, app: AppHandle) -> Result<(), Comm
     result
 }
 
+/// Deletes files and folders for good, without the Trash. The UI asks first.
+#[tauri::command]
+pub async fn delete_local(paths: Vec<PathBuf>, app: AppHandle) -> Result<(), CommandError> {
+    for path in paths {
+        let target = path.clone();
+        let result = blocking(move || delete_local_blocking(&target)).await;
+        record(
+            &app,
+            None,
+            &result,
+            |()| format!("Deleted {}", path.display()),
+            || format!("Could not delete {}", path.display()),
+        );
+        result?;
+    }
+    Ok(())
+}
+
 /// Adds the outcome of a file operation to the activity log.
 fn record<T>(
     app: &AppHandle,
@@ -426,6 +444,30 @@ fn move_local_blocking(from: &Path, directory: &Path) -> Result<(), CommandError
     })
 }
 
+/// A link is removed itself, never what it points to.
+fn delete_local_blocking(path: &Path) -> Result<(), CommandError> {
+    let metadata = fs::symlink_metadata(path).map_err(|error| CommandError::local(path, &error))?;
+    let result = if is_directory_entry(&metadata) {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    result.map_err(|error| CommandError::local(path, &error))
+}
+
+/// Links to folders count as folders on Windows, where `remove_file` cannot remove them.
+#[cfg(windows)]
+fn is_directory_entry(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+    metadata.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0
+}
+
+#[cfg(not(windows))]
+fn is_directory_entry(metadata: &fs::Metadata) -> bool {
+    metadata.is_dir()
+}
+
 /// `fs::rename` silently replaces files on Unix, which a rename in the UI must never do.
 fn refuse_existing(path: &Path) -> Result<(), CommandError> {
     match fs::symlink_metadata(path) {
@@ -482,6 +524,36 @@ mod tests {
 
         fs::write(dir.join("file.txt"), "other").unwrap();
         assert!(move_local_blocking(&dir.join("file.txt"), &dir.join("target")).is_err());
+        assert_eq!(fs::read_to_string(dir.join("target/file.txt")).unwrap(), "data");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn deleting_removes_folders_with_their_contents_and_files() {
+        let dir = scratch("delete");
+        fs::create_dir_all(dir.join("folder/inner")).unwrap();
+        fs::write(dir.join("folder/inner/file.txt"), "data").unwrap();
+        fs::write(dir.join("file.txt"), "data").unwrap();
+
+        delete_local_blocking(&dir.join("folder")).unwrap();
+        delete_local_blocking(&dir.join("file.txt")).unwrap();
+        assert!(!dir.join("folder").exists());
+        assert!(!dir.join("file.txt").exists());
+
+        assert!(delete_local_blocking(&dir.join("file.txt")).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn deleting_a_link_keeps_what_it_points_to() {
+        let dir = scratch("delete-link");
+        fs::create_dir(dir.join("target")).unwrap();
+        fs::write(dir.join("target/file.txt"), "data").unwrap();
+        std::os::unix::fs::symlink(dir.join("target"), dir.join("link")).unwrap();
+
+        delete_local_blocking(&dir.join("link")).unwrap();
+        assert!(fs::symlink_metadata(dir.join("link")).is_err());
         assert_eq!(fs::read_to_string(dir.join("target/file.txt")).unwrap(), "data");
         fs::remove_dir_all(dir).unwrap();
     }

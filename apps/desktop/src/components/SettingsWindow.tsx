@@ -141,17 +141,46 @@ export function SettingsWindow() {
           </Group>
         )}
         {settings && tab === "transfers" && (
-          <Group>
-            <Row label="Simultaneous transfers" sub="Per connection. Applies to connections you open afterwards.">
-              <NumberField
-                label="Simultaneous transfers"
-                value={settings.concurrentTransfers}
-                min={1}
-                max={10}
-                onChange={(concurrentTransfers) => void change({ concurrentTransfers })}
-              />
-            </Row>
-          </Group>
+          <>
+            <Group>
+              <Row label="Simultaneous transfers" sub="Per connection. Applies to connections you open afterwards.">
+                <NumberField
+                  label="Simultaneous transfers"
+                  value={settings.concurrentTransfers}
+                  min={1}
+                  max={10}
+                  onChange={(concurrentTransfers) => void change({ concurrentTransfers })}
+                />
+              </Row>
+            </Group>
+            <Group
+              title="Bandwidth"
+              footnote="0 means no limit. A limit holds for all connections together and applies at once, also to running transfers."
+            >
+              <Row label="Limit downloads to">
+                <NumberField
+                  label="Download limit"
+                  value={settings.downloadLimit}
+                  min={0}
+                  max={MAX_LIMIT}
+                  unit="KB/s"
+                  wide
+                  onChange={(downloadLimit) => void change({ downloadLimit })}
+                />
+              </Row>
+              <Row label="Limit uploads to">
+                <NumberField
+                  label="Upload limit"
+                  value={settings.uploadLimit}
+                  min={0}
+                  max={MAX_LIMIT}
+                  unit="KB/s"
+                  wide
+                  onChange={(uploadLimit) => void change({ uploadLimit })}
+                />
+              </Row>
+            </Group>
+          </>
         )}
         {settings && tab === "connections" && (
           <>
@@ -247,12 +276,16 @@ function SmallButton({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElem
 }
 
 /** Saves whole numbers within range as they are typed; anything else springs back when the field is left. */
+/** 10 GB/s in KB/s, the most the backend accepts. */
+const MAX_LIMIT = 10_000_000;
+
 function NumberField({
   label,
   value,
   min,
   max,
   unit,
+  wide,
   onChange,
 }: {
   label: string;
@@ -260,6 +293,8 @@ function NumberField({
   min: number;
   max: number;
   unit?: string;
+  /** For values with more digits, like bandwidth. */
+  wide?: boolean;
   onChange: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
@@ -280,7 +315,7 @@ function NumberField({
           if (event.target.value !== "" && Number.isInteger(parsed) && parsed >= min && parsed <= max) onChange(parsed);
         }}
         onBlur={() => setDraft(String(value))}
-        className="h-6.5 w-16 rounded-[7px] border border-(--line) bg-(--card-bg) px-2 text-right tabular-nums outline-none focus:border-(--accent)"
+        className={`h-6.5 ${wide ? "w-24" : "w-16"} rounded-[7px] border border-(--line) bg-(--card-bg) px-2 text-right tabular-nums outline-none focus:border-(--accent)`}
       />
       {unit && <span className="text-(--muted)">{unit}</span>}
     </span>

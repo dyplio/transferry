@@ -169,6 +169,10 @@ export interface Settings {
   downloadFolder: string | null;
   /** Seconds between keep-alive messages, 0 for none. Applies when connecting. */
   keepAliveSeconds: number;
+  /** Kilobytes (1000 bytes) per second for all downloads together, 0 for no limit. Applies at once. */
+  downloadLimit: number;
+  /** Like `downloadLimit`, for uploads. */
+  uploadLimit: number;
 }
 
 export const api = {
@@ -214,6 +218,8 @@ export const api = {
   moveLocal: (paths: string[], directory: string) => invoke<void>("move_local", { paths, directory }),
   /** Moves to the Trash or Recycle Bin. */
   trashLocal: (paths: string[]) => invoke<void>("trash_local", { paths }),
+  /** Deletes for good, without the Trash. */
+  deleteLocal: (paths: string[]) => invoke<void>("delete_local", { paths }),
 
   upload: (sessionId: number, localPaths: string[], remoteDir: string, onConflict: Conflict) =>
     invoke<void>("upload", { sessionId, localPaths, remoteDir, onConflict }),

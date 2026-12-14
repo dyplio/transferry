@@ -1,9 +1,10 @@
 use std::io;
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, ReadBuf};
@@ -13,7 +14,7 @@ use transferry_core::{
     Backend, BoxReader, BoxWriter, Capabilities, Entry, Error, Metadata, RemotePath, Result, WriteMode,
 };
 use transferry_testkit::MemoryBackend;
-use transferry_transfer::{OnConflict, Transfer, TransferEvent, TransferId, Transfers};
+use transferry_transfer::{Limits, OnConflict, RateLimit, Transfer, TransferEvent, TransferId, Transfers};
 
 /// Larger than one copy chunk, with a pattern that catches misplaced bytes.
 fn sample() -> Vec<u8> {
@@ -210,6 +211,52 @@ async fn skips_existing_destinations_when_asked() {
     }
     assert_eq!(std::fs::read_to_string(dir.join("file.txt")).unwrap(), "local");
     assert_eq!(backend.get("/file.txt").as_deref(), Some(&b"remote"[..]));
+}
+
+#[tokio::test]
+async fn limits_the_bandwidth_of_each_direction() {
+    let dir = local_dir("limit");
+    let backend = MemoryBackend::new();
+    let data = sample();
+    backend.put("/file.bin", data.clone());
+    let limits = Limits {
+        download: RateLimit::new(NonZeroU64::new(1_000_000)),
+        upload: RateLimit::default(),
+    };
+
+    let (transfers, mut events) = Transfers::with_limits(Arc::new(backend.clone()), 1, limits);
+    let started = Instant::now();
+    let id = transfers.enqueue(
+        Transfer::Download {
+            remote: remote("/file.bin"),
+            local: dir.join("file.bin"),
+        },
+        OnConflict::Overwrite,
+    );
+    let (_, event) = outcome(&mut events, id).await;
+    assert!(matches!(event, TransferEvent::Finished { .. }), "{event:?}");
+    assert!(
+        started.elapsed() >= Duration::from_millis(400),
+        "600 kB at 1 MB/s took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(std::fs::read(dir.join("file.bin")).unwrap(), data);
+
+    let started = Instant::now();
+    let id = transfers.enqueue(
+        Transfer::Upload {
+            local: dir.join("file.bin"),
+            remote: remote("/copy.bin"),
+        },
+        OnConflict::Overwrite,
+    );
+    let (_, event) = outcome(&mut events, id).await;
+    assert!(matches!(event, TransferEvent::Finished { .. }), "{event:?}");
+    assert!(
+        started.elapsed() < Duration::from_millis(400),
+        "uploads are not limited"
+    );
+    assert_eq!(backend.get("/copy.bin"), Some(data));
 }
 
 #[tokio::test]

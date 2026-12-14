@@ -26,7 +26,7 @@ interface Props {
   onCommand: (command: PaneCommand) => void;
 }
 
-export type PaneCommand = "rename" | "delete" | "newFolder";
+export type PaneCommand = "rename" | "delete" | "deletePermanently" | "newFolder";
 
 const DRAG_THRESHOLD = 5;
 const isMac = navigator.userAgent.includes("Mac");
@@ -199,7 +199,9 @@ export function FilePane({
       (event.key === "Delete" || (event.key === "Backspace" && (event.metaKey || event.ctrlKey)))
     ) {
       event.preventDefault();
-      onCommand("delete");
+      // ⌥⌘⌫ on the Mac and Shift+Del on Windows skip the Trash, as in Finder and Explorer.
+      const permanently = event.key === "Delete" ? event.shiftKey : event.altKey;
+      onCommand(permanently ? "deletePermanently" : "delete");
     } else if (event.key.toLowerCase() === "n" && event.shiftKey && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       onCommand("newFolder");
