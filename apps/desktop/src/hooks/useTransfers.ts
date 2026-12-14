@@ -17,8 +17,6 @@ export interface TransferItem {
   /** Smoothed bytes per second while active. */
   speed: number | null;
   error?: string;
-  /** Set when the user paused it, so the cancellation shows as "paused". */
-  pausing?: boolean;
   sample?: { time: number; bytes: number };
 }
 
@@ -71,32 +69,34 @@ export function useTransfers(sessionId: number, onFinished: (items: TransferItem
     };
   }, [sessionId, commit]);
 
-  const update = (key: string, change: Partial<TransferItem>) =>
-    commit(
-      itemsRef.current.map((item) => (item.key === key ? { ...item, ...change } : item)),
-      positionsRef.current,
-    );
-
   return {
     items,
-    pause: (item: TransferItem) => {
-      update(item.key, { pausing: true });
-      void api.cancelTransfer(item.sessionId, item.id);
-    },
+    pause: (item: TransferItem) => void api.pauseTransfer(item.sessionId, item.id),
     cancel: (item: TransferItem) => void api.cancelTransfer(item.sessionId, item.id),
-    /** Stops every waiting and running transfer of this connection. */
+    /** Stops every waiting, running and paused transfer of this connection. */
     cancelAll: () => void api.cancelAllTransfers(sessionId),
-    /** Queues it again, continuing where it stopped. It reappears at the end of the list. */
+    pauseAll: () => void api.pauseAllTransfers(sessionId),
+    resumeAll: () => void api.resumeAllTransfers(sessionId),
+    /**
+     * A paused transfer goes back to its place in the queue. A failed or cancelled one is queued again and
+     * reappears at the end of the list. Both continue where they stopped.
+     */
     resume: (item: TransferItem) => {
+      if (item.status === "paused") {
+        void api.resumeTransfer(item.sessionId, item.id);
+        return;
+      }
       commit(itemsRef.current.filter((candidate) => candidate.key !== item.key));
       api
-        .resumeTransfer(item.sessionId, { direction: item.direction, local: item.local, remote: item.remote })
+        .retryTransfer(item.sessionId, { direction: item.direction, local: item.local, remote: item.remote })
         .catch((caught) => commit([...itemsRef.current, { ...item, status: "failed", error: String(caught) }]));
     },
-    clearFinished: () =>
-      commit(itemsRef.current.filter((item) => item.status === "queued" || item.status === "active")),
+    clearFinished: () => commit(itemsRef.current.filter((item) => !isFinished(item.status))),
   };
 }
+
+/** Paused transfers are not finished: the backend keeps them until they are resumed or cancelled. */
+const isFinished = (status: TransferStatus) => status !== "queued" && status !== "active" && status !== "paused";
 
 function queuedItem(key: string, update: Extract<TransferUpdate, { type: "queued" }>): TransferItem {
   const { sessionId, id, direction, name, local, remote } = update;
@@ -134,7 +134,11 @@ function applyUpdate(item: TransferItem, update: TransferUpdate, now: number): T
     case "failed":
       return { ...item, status: "failed", error: update.error.message, speed: null };
     case "cancelled":
-      return { ...item, status: item.pausing ? "paused" : "cancelled", pausing: false, speed: null };
+      return { ...item, status: "cancelled", speed: null };
+    case "paused":
+      return { ...item, status: "paused", transferred: update.transferred ?? item.transferred, speed: null };
+    case "resumed":
+      return { ...item, status: "queued" };
     default:
       return item;
   }

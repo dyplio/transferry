@@ -259,6 +259,83 @@ async fn limits_the_bandwidth_of_each_direction() {
     assert_eq!(backend.get("/copy.bin"), Some(data));
 }
 
+/// Pauses `id` once data flows, then resumes it, and checks that it went on from where it stopped.
+async fn pause_and_resume(transfers: &Transfers, events: &mut UnboundedReceiver<TransferEvent>, id: TransferId) -> u64 {
+    loop {
+        match next(events).await {
+            TransferEvent::Progress { transferred, .. } if transferred > 0 => break,
+            event => assert!(!event.is_final(), "{event:?}"),
+        }
+    }
+    transfers.pause(id);
+    let paused_at = loop {
+        match next(events).await {
+            TransferEvent::Paused { transferred, .. } => break transferred.expect("it was running"),
+            event => assert!(!event.is_final(), "{event:?}"),
+        }
+    };
+    assert!(
+        timeout(Duration::from_millis(200), events.recv()).await.is_err(),
+        "a paused transfer stays quiet"
+    );
+
+    transfers.resume(id);
+    assert!(matches!(next(events).await, TransferEvent::Resumed { id: resumed } if resumed == id));
+    match next(events).await {
+        TransferEvent::Started { offset, .. } => assert_eq!(offset, paused_at, "continues where it stopped"),
+        event => panic!("expected the start, got {event:?}"),
+    }
+    loop {
+        match next(events).await {
+            TransferEvent::Finished { transferred, .. } => assert_eq!(transferred, 600_000),
+            event if event.is_final() => panic!("{event:?}"),
+            _ => continue,
+        }
+        return paused_at;
+    }
+}
+
+#[tokio::test]
+async fn pauses_in_the_middle_of_a_file_and_resumes_there() {
+    let dir = local_dir("pause");
+    let backend = MemoryBackend::new();
+    let data = sample();
+    backend.put("/file.bin", data.clone());
+    std::fs::write(dir.join("upload.bin"), &data).unwrap();
+    // Slow enough to pause after a few chunks.
+    let limit = RateLimit::new(NonZeroU64::new(1_000_000));
+    let limits = Limits {
+        download: limit.clone(),
+        upload: limit,
+    };
+    let (transfers, mut events) = Transfers::with_limits(Arc::new(backend.clone()), 1, limits);
+
+    let download = transfers.enqueue(
+        Transfer::Download {
+            remote: remote("/file.bin"),
+            local: dir.join("file.bin"),
+        },
+        // Resuming must not skip the file it started itself.
+        OnConflict::Skip,
+    );
+    assert!(matches!(next(&mut events).await, TransferEvent::Queued { .. }));
+    let paused_at = pause_and_resume(&transfers, &mut events, download).await;
+    assert!(paused_at > 0 && paused_at < 600_000, "paused at {paused_at}");
+    assert_eq!(std::fs::read(dir.join("file.bin")).unwrap(), data);
+
+    let upload = transfers.enqueue(
+        Transfer::Upload {
+            local: dir.join("upload.bin"),
+            remote: remote("/upload.bin"),
+        },
+        OnConflict::Overwrite,
+    );
+    assert!(matches!(next(&mut events).await, TransferEvent::Queued { .. }));
+    let paused_at = pause_and_resume(&transfers, &mut events, upload).await;
+    assert!(paused_at > 0 && paused_at < 600_000, "paused at {paused_at}");
+    assert_eq!(backend.get("/upload.bin"), Some(data));
+}
+
 #[tokio::test]
 async fn uploads_replace_existing_files_but_never_directories() {
     let dir = local_dir("upload-overwrite");
@@ -364,6 +441,78 @@ async fn runs_in_order_within_the_concurrency_limit_and_cancels() {
     }
     cancelled.sort();
     assert_eq!(cancelled, [b, d, e], "cancel_all stops waiting and running transfers");
+}
+
+#[tokio::test]
+async fn paused_transfers_free_their_slot_and_keep_their_place() {
+    let dir = local_dir("pause-queue");
+    let backend = MemoryBackend::new();
+    for name in ["a", "b", "c", "d"] {
+        backend.put(&format!("/{name}"), "data");
+    }
+    let (transfers, mut events) = Transfers::new(Arc::new(StalledReads(backend)), 1);
+    let download = |name: &str| {
+        transfers.enqueue(
+            Transfer::Download {
+                remote: remote(&format!("/{name}")),
+                local: dir.join(name),
+            },
+            OnConflict::Overwrite,
+        )
+    };
+    let [a, b, c] = [download("a"), download("b"), download("c")];
+    assert!(matches!(next_change(&mut events).await, TransferEvent::Started { id, .. } if id == a));
+
+    transfers.pause(b);
+    assert!(matches!(next_change(&mut events).await, TransferEvent::Paused { id, transferred: None } if id == b));
+    transfers.pause(a);
+    assert!(matches!(next_change(&mut events).await, TransferEvent::Paused { id, transferred: Some(0) } if id == a));
+    assert!(
+        matches!(next_change(&mut events).await, TransferEvent::Started { id, .. } if id == c),
+        "the next waiting transfer takes the slot"
+    );
+
+    let d = download("d");
+    transfers.resume(b);
+    assert!(matches!(next_change(&mut events).await, TransferEvent::Resumed { id } if id == b));
+    transfers.pause_all();
+    let mut paused = Vec::new();
+    for _ in 0..3 {
+        match next_change(&mut events).await {
+            TransferEvent::Paused { id, .. } => paused.push(id),
+            other => panic!("expected a pause, got {other:?}"),
+        }
+    }
+    paused.sort();
+    assert_eq!(paused, [b, c, d], "pause_all stops waiting and running transfers");
+    assert!(
+        timeout(Duration::from_millis(200), events.recv()).await.is_err(),
+        "nothing starts while everything is paused"
+    );
+
+    transfers.cancel(d);
+    assert!(matches!(next_change(&mut events).await, TransferEvent::Cancelled { id } if id == d));
+    transfers.resume_all();
+    for expected in [a, b, c] {
+        assert!(matches!(next_change(&mut events).await, TransferEvent::Resumed { id } if id == expected));
+    }
+    assert!(
+        matches!(next_change(&mut events).await, TransferEvent::Started { id, .. } if id == a),
+        "resumed transfers run in the order they were added"
+    );
+
+    transfers.pause(b);
+    assert!(matches!(next_change(&mut events).await, TransferEvent::Paused { id, .. } if id == b));
+    transfers.cancel_all();
+    let mut cancelled = Vec::new();
+    for _ in 0..3 {
+        match next_change(&mut events).await {
+            TransferEvent::Cancelled { id } => cancelled.push(id),
+            other => panic!("expected a cancellation, got {other:?}"),
+        }
+    }
+    cancelled.sort();
+    assert_eq!(cancelled, [a, b, c], "cancel_all stops paused transfers too");
 }
 
 /// Delegates to a [`MemoryBackend`], but reads never deliver any data, so

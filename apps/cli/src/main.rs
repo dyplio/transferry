@@ -105,7 +105,8 @@ async fn transfer(backend: SftpBackend, transfer: Transfer, resume: bool, label:
             bail!("the transfer stopped unexpectedly");
         };
         match event {
-            TransferEvent::Queued { .. } => {}
+            // The CLI never pauses its transfer.
+            TransferEvent::Queued { .. } | TransferEvent::Paused { .. } | TransferEvent::Resumed { .. } => {}
             TransferEvent::Started { offset, total, .. }
             | TransferEvent::Progress {
                 transferred: offset,
