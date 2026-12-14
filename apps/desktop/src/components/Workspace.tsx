@@ -26,7 +26,7 @@ import {
   UploadIcon,
 } from "./Icons";
 import { chooseLocalFolder, LocalPlaces } from "./LocalPlaces";
-import { isMac, isShortcut, sidebarShortcut, TRAFFIC_LIGHT_INSET } from "./layout";
+import { isMac, isShortcut, SIDEBAR, sidebarShortcut, TRAFFIC_LIGHT_INSET } from "./layout";
 import { Splitter } from "./Splitter";
 
 const thisComputer = isMac ? "This Mac" : navigator.userAgent.includes("Windows") ? "This PC" : "This computer";
@@ -44,8 +44,9 @@ interface Props {
   title: string;
   /** Only the active workspace is shown and reacts to shortcuts and dropped files; the others keep their state. */
   active: boolean;
-  sidebarOpen: boolean;
-  onShowSidebar: () => void;
+  /** How the sidebar shows: with names, as the narrow rail of initials, or not at all. */
+  sidebar: "full" | "rail" | "hidden";
+  onToggleSidebar: () => void;
   /** The activity log lives in the window's bottom panel; the toolbar shows and hides it. */
   activity: { shown: boolean; unseenProblem: boolean; onToggle: () => void };
   /** Where a new tab starts: the folders of the tab it was opened from. Else where the server was last left. */
@@ -63,8 +64,8 @@ export function Workspace({
   serverId,
   title,
   active,
-  sidebarOpen,
-  onShowSidebar,
+  sidebar,
+  onToggleSidebar,
   activity,
   start,
   onFolders,
@@ -315,15 +316,18 @@ export function Workspace({
   }, [active, localPath, openLocal, showLocal, reloadRemote, reloadLocal]);
 
   // With the sidebar hidden, the toolbar makes room for the window buttons and gets the button to bring it back.
-  const sidebarToggle = !sidebarOpen && (
+  // Next to the rail, which is too narrow for that button, it shows the button to hide it, at the same spot.
+  const inset = sidebar === "hidden" ? TRAFFIC_LIGHT_INSET : TRAFFIC_LIGHT_INSET - SIDEBAR.rail - 10;
+  const sidebarLabel = `${sidebar === "hidden" ? "Show" : "Hide"} sidebar (${sidebarShortcut})`;
+  const sidebarToggle = sidebar !== "full" && (
     <>
-      {isMac && <span data-tauri-drag-region className="shrink-0" style={{ width: TRAFFIC_LIGHT_INSET }} />}
+      {isMac && <span data-tauri-drag-region className="shrink-0" style={{ width: inset }} />}
       {/* Styled like the sidebar's own toggle, so it reads as part of the window chrome next to the window buttons. */}
       <button
         type="button"
-        aria-label={`Show sidebar (${sidebarShortcut})`}
-        title={`Show sidebar (${sidebarShortcut})`}
-        onClick={onShowSidebar}
+        aria-label={sidebarLabel}
+        title={sidebarLabel}
+        onClick={onToggleSidebar}
         className="pill w-8 shrink-0 justify-center p-0 text-(--muted) hover:bg-(--hover) hover:text-(--text)"
       >
         <SidebarIcon size={17} />

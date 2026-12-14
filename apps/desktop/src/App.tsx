@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { BottomPanel } from "./components/BottomPanel";
 import { DisconnectDialog } from "./components/DisconnectDialog";
-import { isMac, isShortcut } from "./components/layout";
+import { isMac, isShortcut, resizeSidebar, SIDEBAR } from "./components/layout";
 import { ConnectPopover, NEW_SERVER, ServerManager, ServerSheet } from "./components/ServerManager";
 import { Sidebar } from "./components/Sidebar";
+import { Splitter } from "./components/Splitter";
 import { TabBar, type TabInfo } from "./components/TabBar";
 import { Workspace } from "./components/Workspace";
 import { useActivity } from "./hooks/useActivity";
@@ -56,6 +57,11 @@ export function App() {
   /** The server whose settings float over the connections: a saved server's id or `NEW_SERVER`. */
   const [sheet, setSheet] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = usePersistentState("layout.sidebarOpen", true);
+  const [sidebarWidth, setSidebarWidth] = usePersistentState<number>("layout.sidebarWidth", SIDEBAR.default);
+  // A stored width from an older build may lie between the rail and the narrowest sidebar with names.
+  const sidebarSize =
+    sidebarWidth === SIDEBAR.rail ? SIDEBAR.rail : Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, sidebarWidth));
+  const sidebar = !sidebarOpen ? "hidden" : sidebarSize === SIDEBAR.rail ? "rail" : "full";
   const transfers = useTransfers();
   const mainRef = useRef<HTMLElement>(null);
   const activity = useActivity();
@@ -266,7 +272,22 @@ export function App() {
           onConnectTo={connectFromSidebar}
           onEdit={edit}
           onRemove={remove}
+          width={sidebarSize}
           onCollapse={() => setSidebarOpen(false)}
+        />
+      )}
+      {!managerShown && sidebarOpen && (
+        <Splitter
+          orientation="vertical"
+          label="Resize sidebar"
+          value={sidebarSize}
+          min={SIDEBAR.rail}
+          max={SIDEBAR.max}
+          step={16}
+          perPixel={() => 1}
+          onChange={(next, by) => setSidebarWidth(resizeSidebar(next, by, sidebarSize))}
+          onReset={() => setSidebarWidth(SIDEBAR.default)}
+          className="-mx-2.5 mt-11.5 w-2.5"
         />
       )}
 
@@ -291,8 +312,8 @@ export function App() {
               serverId={connection.serverId}
               title={connection.title}
               active={!managerShown && connection.id === activeId && session.id === connection.activeTab}
-              sidebarOpen={sidebarOpen}
-              onShowSidebar={() => setSidebarOpen(true)}
+              sidebar={sidebar}
+              onToggleSidebar={() => setSidebarOpen((open) => !open)}
               activity={{ shown: showActivity, unseenProblem, onToggle: toggleActivity }}
               start={start}
               onFolders={(shown) => setFolders((current) => ({ ...current, [session.id]: shown }))}
