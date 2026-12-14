@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { BottomPanel } from "./components/BottomPanel";
 import { isShortcut } from "./components/layout";
 import { ConnectPopover, NEW_SERVER, ServerManager, ServerSheet } from "./components/ServerManager";
 import { Sidebar } from "./components/Sidebar";
 import { Workspace } from "./components/Workspace";
+import { useActivity } from "./hooks/useActivity";
 import { usePersistentState } from "./hooks/usePersistentState";
 import { useServers } from "./hooks/useServers";
+import { useTransfers } from "./hooks/useTransfers";
 import { api, type Connection } from "./lib/api";
 import { forgetServerFolders } from "./lib/lastFolders";
 
@@ -27,6 +30,19 @@ export function App() {
   /** The server whose settings float over the connections: a saved server's id or `NEW_SERVER`. */
   const [sheet, setSheet] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = usePersistentState("layout.sidebarOpen", true);
+  const transfers = useTransfers();
+  const mainRef = useRef<HTMLElement>(null);
+  const activity = useActivity();
+  const [showActivity, setShowActivity] = useState(false);
+  // Problems that arrived while the log was hidden get a badge on its button.
+  const lastActivityId = activity.entries.at(-1)?.id ?? -1;
+  const [seenActivityId, setSeenActivityId] = useState(lastActivityId);
+  const seenUpTo = showActivity ? lastActivityId : seenActivityId;
+  const unseenProblem = activity.entries.some((entry) => entry.id > seenUpTo && entry.level === "error");
+  const toggleActivity = () => {
+    setSeenActivityId(lastActivityId);
+    setShowActivity((shown) => !shown);
+  };
 
   const active = connections.find((connection) => connection.session.id === activeId);
   // The full server manager is the start screen; once something is connected, the sheet takes its place.
@@ -98,6 +114,7 @@ export function App() {
       setActiveId(remaining[0]?.session.id ?? null);
     }
     // Transfers on this connection are cancelled by the backend.
+    transfers.forget(sessionId);
     await api.disconnect(sessionId).catch(() => {});
   }
 
@@ -118,18 +135,32 @@ export function App() {
         />
       )}
 
-      {/* Workspaces stay mounted while hidden, so switching back keeps folders, selection and transfers. */}
-      {connections.map((connection) => (
-        <Workspace
-          key={connection.session.id}
-          session={connection.session}
-          serverId={connection.serverId}
-          title={connection.title}
-          active={!managerShown && connection.session.id === activeId}
-          sidebarOpen={sidebarOpen}
-          onShowSidebar={() => setSidebarOpen(true)}
+      {/* Workspaces stay mounted while hidden, so switching back keeps folders and selection. Transfers and the
+          activity log are the window's, below whichever workspace is shown. */}
+      <main ref={mainRef} hidden={managerShown} className="flex min-w-0 flex-1 flex-col gap-2.5 [&[hidden]]:hidden">
+        {connections.map((connection) => (
+          <Workspace
+            key={connection.session.id}
+            session={connection.session}
+            serverId={connection.serverId}
+            title={connection.title}
+            active={!managerShown && connection.session.id === activeId}
+            sidebarOpen={sidebarOpen}
+            onShowSidebar={() => setSidebarOpen(true)}
+            activity={{ shown: showActivity, unseenProblem, onToggle: toggleActivity }}
+          />
+        ))}
+        <BottomPanel
+          containerRef={mainRef}
+          transfers={transfers}
+          serverName={(sessionId) =>
+            connections.find((connection) => connection.session.id === sessionId)?.title ?? "Disconnected"
+          }
+          activity={showActivity ? activity.entries : null}
+          onClearActivity={activity.clear}
+          onCloseActivity={toggleActivity}
         />
-      ))}
+      </main>
 
       {managerShown && (
         <ServerManager
