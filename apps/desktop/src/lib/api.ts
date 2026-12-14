@@ -180,6 +180,8 @@ export interface Settings {
   downloadLimit: number;
   /** Like `downloadLimit`, for uploads. */
   uploadLimit: number;
+  /** Ask before uploading files dropped onto the server side. */
+  confirmDroppedUploads: boolean;
 }
 
 export const api = {
@@ -223,6 +225,8 @@ export const api = {
   cancelDeletion: (deletionId: number) => invoke<void>("cancel_deletion", { deletionId }),
   onDeletion: (handler: (progress: DeletionProgress) => void): Promise<UnlistenFn> =>
     listen<DeletionProgress>("deletion", (event) => handler(event.payload)),
+  /** Files and folders by path, such as those dropped onto the window. Unreadable paths are left out. */
+  describeLocalPaths: (paths: string[]) => invoke<DirEntry[]>("describe_local_paths", { paths }),
   createLocalDirectory: (directory: string, name: string) =>
     invoke<string>("create_local_directory", { directory, name }),
   createLocalFile: (directory: string, name: string) => invoke<string>("create_local_file", { directory, name }),

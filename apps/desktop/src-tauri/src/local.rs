@@ -41,6 +41,21 @@ pub async fn list_local_directory(path: Option<PathBuf>, nearest: bool) -> Resul
         .map_err(|error| CommandError::other(error.to_string()))?
 }
 
+/// Files and folders on this computer by path, such as those dropped onto the window. Paths that cannot be read,
+/// or whose names are not valid UTF-8, are left out.
+#[tauri::command]
+pub async fn describe_local_paths(paths: Vec<PathBuf>) -> Result<Vec<DirEntry>, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || paths.iter().filter_map(|path| describe(path)).collect())
+        .await
+        .map_err(|error| CommandError::other(error.to_string()))
+}
+
+fn describe(path: &Path) -> Option<DirEntry> {
+    let name = path.file_name()?.to_str()?.to_owned();
+    let metadata = fs::metadata(path).or_else(|_| fs::symlink_metadata(path)).ok()?;
+    Some(DirEntry::new(name, path.to_str()?.to_owned(), &to_metadata(&metadata)))
+}
+
 /// Only absolute paths, so a stray relative path never resolves against the app's working directory.
 fn nearest_existing_folder(path: &Path) -> Option<&Path> {
     if !path.is_absolute() {
@@ -137,6 +152,22 @@ mod tests {
             listing.crumbs.first().unwrap().path,
             dir.ancestors().last().unwrap().to_str().unwrap()
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn describes_dropped_paths_and_leaves_out_missing_ones() {
+        let dir = std::env::temp_dir().join(format!("transferry-describe-{}", std::process::id()));
+        fs::create_dir_all(dir.join("folder")).unwrap();
+        fs::write(dir.join("file.txt"), "123").unwrap();
+
+        let entries: Vec<DirEntry> = [dir.join("file.txt"), dir.join("folder"), dir.join("gone")]
+            .iter()
+            .filter_map(|path| describe(path))
+            .collect();
+        assert_eq!(entries.len(), 2);
+        assert_eq!((entries[0].name.as_str(), entries[0].size), ("file.txt", Some(3)));
+        assert_eq!(entries[1].kind, EntryKind::Directory);
         fs::remove_dir_all(dir).unwrap();
     }
 

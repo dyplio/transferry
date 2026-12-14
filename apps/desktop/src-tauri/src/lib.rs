@@ -41,6 +41,7 @@ pub fn run() {
             sessions::close_tab,
             sessions::list_directory,
             local::list_local_directory,
+            local::describe_local_paths,
             servers::list_servers,
             servers::save_servers,
             servers::list_ssh_config_hosts,

@@ -39,6 +39,8 @@ pub struct Settings {
     pub download_limit: u64,
     /// Like `download_limit`, for uploads.
     pub upload_limit: u64,
+    /// Ask before uploading files dropped onto the server side, since a drop is easy to make by mistake.
+    pub confirm_dropped_uploads: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +61,7 @@ impl Default for Settings {
             keep_alive_seconds: SftpConfig::DEFAULT_KEEPALIVE.as_secs(),
             download_limit: 0,
             upload_limit: 0,
+            confirm_dropped_uploads: true,
         }
     }
 }
@@ -268,6 +271,7 @@ mod tests {
         assert_eq!(settings.theme, ThemeChoice::Dark);
         assert_eq!(settings.concurrent_transfers, 3);
         assert_eq!(settings.keep_alive_seconds, 30);
+        assert!(settings.confirm_dropped_uploads);
     }
 
     #[test]
@@ -323,6 +327,7 @@ mod tests {
             keep_alive_seconds: 0,
             download_limit: 500,
             upload_limit: 0,
+            confirm_dropped_uploads: false,
         };
         let path = scratch_file("round-trip", None);
         let file = SettingsFile {
