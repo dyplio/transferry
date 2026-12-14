@@ -33,6 +33,8 @@ pub struct Session {
     pub label: String,
     pub backend: Arc<dyn Backend>,
     pub transfers: Transfers,
+    /// The transfers' own session on the connection, or `backend` again if the server allows no second one.
+    transfer_backend: Arc<dyn Backend>,
 }
 
 impl Sessions {
@@ -195,13 +197,25 @@ pub async fn connect(
 
     let id = sessions.next_id.fetch_add(1, Ordering::Relaxed);
     let backend: Arc<dyn Backend> = Arc::new(backend);
-    let (transfers, events) = Transfers::with_limits(backend.clone(), settings.concurrent_transfers, limits);
+    // A session of their own on the same connection, so that browsing does not wait behind the transfers.
+    let transfer_backend: Arc<dyn Backend> = match backend.open_session().await {
+        Ok(session) => Arc::from(session),
+        Err(error) => {
+            Event::new(Level::Info, "Transfers share the session used for browsing")
+                .connection(&label)
+                .detail(error.to_string())
+                .record(&app);
+            backend.clone()
+        }
+    };
+    let (transfers, events) = Transfers::with_limits(transfer_backend.clone(), settings.concurrent_transfers, limits);
     crate::transfers::forward_events(app, id, label.clone(), events);
 
     let session = Arc::new(Session {
         label: label.clone(),
         backend,
         transfers,
+        transfer_backend,
     });
     sessions.open.write().await.insert(id, session);
     Ok(SessionInfo { id, label, home })
@@ -262,6 +276,8 @@ pub async fn disconnect(
     let session = sessions.open.write().await.remove(&session_id);
     if let Some(session) = session {
         session.transfers.cancel_all();
+        // The connection ends with the last of its sessions.
+        let _ = session.transfer_backend.close().await;
         let closed = session.backend.close().await;
         let event = match &closed {
             Ok(()) => Event::new(Level::Info, "Disconnected"),

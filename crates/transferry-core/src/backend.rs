@@ -103,6 +103,15 @@ pub trait Backend: Send + Sync {
         Ok(())
     }
 
+    /// Opens another session on this one's connection and login, such as another SFTP channel over the same SSH
+    /// connection. Each session works on its own, so a second folder or the transfers can go on in parallel
+    /// without signing in again. Each session is closed on its own; the connection ends with the last one.
+    ///
+    /// [`Error::Unsupported`] means that this backend, or the server, allows no further session on the connection.
+    async fn open_session(&self) -> Result<Box<dyn Backend>> {
+        Err(Error::Unsupported("another session on the same connection"))
+    }
+
     /// Ends the session gracefully. Dropping a backend also closes it.
     async fn close(&self) -> Result<()> {
         Ok(())
