@@ -1,13 +1,15 @@
 import { useEffect, useReducer, useRef } from "react";
 import type { TransferItem, TransferStatus } from "../hooks/useTransfers";
 import { useVirtualRows } from "../hooks/useVirtualRows";
-import { formatDuration, formatSize } from "../lib/format";
+import { formatDuration, formatSize, remoteParent } from "../lib/format";
 import { estimate } from "../lib/throughput";
 import { CloseIcon } from "./Icons";
 
 interface Props {
   className?: string;
   items: TransferItem[];
+  /** The server a transfer's connection is open to. */
+  serverName: (sessionId: number) => string;
   /** Bytes per second of all transfers together, `null` until measured. */
   speed: () => number | null;
   onPause: (item: TransferItem) => void;
@@ -22,11 +24,12 @@ interface Props {
 /** Props only the header uses. */
 type HeaderProps = "className" | "speed" | "onCancelAll" | "onPauseAll" | "onResumeAll" | "onClearFinished";
 
-const ROW_HEIGHT = 38;
+const ROW_HEIGHT = 44;
 
 export function TransferList({
   className = "",
   items,
+  serverName,
   speed,
   onPause,
   onCancel,
@@ -104,7 +107,7 @@ export function TransferList({
           </button>
         )}
       </div>
-      <Rows items={items} onPause={onPause} onCancel={onCancel} onResume={onResume} />
+      <Rows items={items} serverName={serverName} onPause={onPause} onCancel={onCancel} onResume={onResume} />
     </section>
   );
 }
@@ -143,7 +146,7 @@ function Estimate({ items, speed }: Pick<Props, "items" | "speed">) {
 }
 
 /** Renders only the rows in view: a download of a large folder lists tens of thousands of files. */
-function Rows({ items, onPause, onCancel, onResume }: Omit<Props, HeaderProps>) {
+function Rows({ items, serverName, onPause, onCancel, onResume }: Omit<Props, HeaderProps>) {
   const list = useRef<HTMLUListElement>(null);
   const rows = useVirtualRows(list, items.length, ROW_HEIGHT);
 
@@ -151,7 +154,14 @@ function Rows({ items, onPause, onCancel, onResume }: Omit<Props, HeaderProps>) 
     <ul ref={list} className="min-h-0 flex-1 overflow-y-auto">
       <li role="presentation" style={{ height: rows.before }} />
       {items.slice(rows.first, rows.last).map((item) => (
-        <TransferRow key={item.key} item={item} onPause={onPause} onCancel={onCancel} onResume={onResume} />
+        <TransferRow
+          key={item.key}
+          item={item}
+          server={serverName(item.sessionId)}
+          onPause={onPause}
+          onCancel={onCancel}
+          onResume={onResume}
+        />
       ))}
       <li role="presentation" style={{ height: rows.after }} />
     </ul>
@@ -160,10 +170,11 @@ function Rows({ items, onPause, onCancel, onResume }: Omit<Props, HeaderProps>) 
 
 function TransferRow({
   item,
+  server,
   onPause,
   onCancel,
   onResume,
-}: Omit<Props, HeaderProps | "items"> & { item: TransferItem }) {
+}: Omit<Props, HeaderProps | "items" | "serverName"> & { item: TransferItem; server: string }) {
   const tone =
     item.status === "failed" ? "text-(--danger)" : item.status === "done" ? "text-(--success)" : "text-(--accent)";
   const barTone =
@@ -179,7 +190,7 @@ function TransferRow({
           : null;
 
   return (
-    <li className="grid h-[38px] grid-cols-[22px_minmax(0,240px)_minmax(0,1fr)_76px_22px] items-center gap-3 text-xs">
+    <li className="grid h-[44px] grid-cols-[22px_minmax(0,240px)_minmax(0,1fr)_76px_22px] items-center gap-3 text-xs">
       <span
         role="img"
         aria-label={item.direction === "upload" ? "Upload" : "Download"}
@@ -187,8 +198,12 @@ function TransferRow({
       >
         {item.status === "failed" ? "!" : item.status === "done" ? "✓" : item.direction === "upload" ? "↑" : "↓"}
       </span>
-      <span className="truncate font-medium" title={item.direction === "upload" ? item.remote : item.local}>
-        {item.name}
+      <span className="flex min-w-0 flex-col" title={item.direction === "upload" ? item.remote : item.local}>
+        <span className="truncate font-medium">{item.name}</span>
+        {/* Transfers of every server share the list, so each names where it goes to or comes from. */}
+        <span className="truncate text-[11px] text-(--muted)">
+          {server} · {remoteParent(item.remote)}
+        </span>
       </span>
       <span className="flex min-w-0 flex-col gap-1">
         <span className="h-1 rounded-sm bg-(--line)">

@@ -1,15 +1,13 @@
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { useActivity } from "../hooks/useActivity";
 import { type Directory, useDirectory } from "../hooks/useDirectory";
 import { type PaneId, useFileDrop, usePaneDrag } from "../hooks/useDragAndDrop";
 import { type PaneOperations, type Removal, useFileOperations } from "../hooks/useFileOperations";
 import { usePersistentState } from "../hooks/usePersistentState";
-import { useTransfers } from "../hooks/useTransfers";
+import { useFinishedTransfers } from "../hooks/useTransfers";
 import { api, type Crumb, type DirEntry, errorMessage, isCommandError, type Session } from "../lib/api";
 import { localName, localParent, plural, remoteCrumbs, remoteParent } from "../lib/format";
 import { lastFolders, rememberLocalFolder, rememberRemoteFolder } from "../lib/lastFolders";
-import { ActivityLog } from "./ActivityLog";
 import { ConflictDialog, type PendingConflict } from "./ConflictDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { FilePane, type PaneCommand } from "./FilePane";
@@ -30,7 +28,6 @@ import {
 import { chooseLocalFolder, LocalPlaces } from "./LocalPlaces";
 import { isMac, isShortcut, sidebarShortcut, TRAFFIC_LIGHT_INSET } from "./layout";
 import { Splitter } from "./Splitter";
-import { TransferList } from "./TransferList";
 
 const thisComputer = isMac ? "This Mac" : navigator.userAgent.includes("Windows") ? "This PC" : "This computer";
 const shortcuts = isMac
@@ -38,10 +35,6 @@ const shortcuts = isMac
   : { delete: "Del", deletePermanently: "Shift+Del", newFolder: "Ctrl+Shift+N", refresh: "Ctrl+R" };
 
 const DEFAULT_LOCAL_SHARE = 50;
-const DEFAULT_BOTTOM_HEIGHT = 210;
-const MIN_BOTTOM_HEIGHT = 96;
-/** Toolbar, path row and a few rows of files stay visible above the bottom panel. */
-const MIN_FILES_HEIGHT = 280;
 
 interface Props {
   session: Session;
@@ -53,30 +46,19 @@ interface Props {
   active: boolean;
   sidebarOpen: boolean;
   onShowSidebar: () => void;
+  /** The activity log lives in the window's bottom panel; the toolbar shows and hides it. */
+  activity: { shown: boolean; unseenProblem: boolean; onToggle: () => void };
 }
 
-export function Workspace({ session, serverId, title, active, sidebarOpen, onShowSidebar }: Props) {
+export function Workspace({ session, serverId, title, active, sidebarOpen, onShowSidebar, activity }: Props) {
   const [showLocal, setShowLocal] = useState(false);
   // In percent of the width both panes share.
   const [localShare, setLocalShare] = usePersistentState("layout.localShare", DEFAULT_LOCAL_SHARE);
-  const [bottomHeight, setBottomHeight] = usePersistentState("layout.bottomPanelHeight", DEFAULT_BOTTOM_HEIGHT);
   const panesRef = useRef<HTMLDivElement>(null);
-  const workspaceRef = useRef<HTMLElement>(null);
   const [filter, setFilter] = useState("");
   const [conflict, setConflict] = useState<PendingConflict | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ pane: PaneId; onEntry: boolean; x: number; y: number } | null>(null);
-  const activity = useActivity();
-  const [showActivity, setShowActivity] = useState(false);
-  // Problems that arrived while the log was hidden get a badge on its button.
-  const lastActivityId = activity.entries.at(-1)?.id ?? -1;
-  const [seenActivityId, setSeenActivityId] = useState(lastActivityId);
-  const seenUpTo = showActivity ? lastActivityId : seenActivityId;
-  const unseenProblem = activity.entries.some((entry) => entry.id > seenUpTo && entry.level === "error");
-  const toggleActivity = () => {
-    setSeenActivityId(lastActivityId);
-    setShowActivity((shown) => !shown);
-  };
 
   // Read once, so going back to the first folder later does not jump to wherever the user went since.
   const [startFolders] = useState(() => lastFolders(serverId));
@@ -124,9 +106,10 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
 
   // Refresh a pane once uploads or downloads into the folder it shows have finished.
   const reloadTimers = useRef<Partial<Record<PaneId, number>>>({});
-  const transfers = useTransfers(session.id, (finished) => {
+  useFinishedTransfers((finished) => {
     const panes = new Set<PaneId>();
     for (const item of finished) {
+      if (item.sessionId !== session.id) continue;
       if (item.direction === "upload" && remoteParent(item.remote) === remotePath) panes.add("remote");
       if (item.direction === "download" && localParent(item.local) === localPath) panes.add("local");
     }
@@ -316,16 +299,6 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
       </button>
     </>
   );
-  // The bottom panel's limit depends on the window height, so re-render when it changes.
-  const [, setWindowHeight] = useState(window.innerHeight);
-  useEffect(() => {
-    const measure = () => setWindowHeight(window.innerHeight);
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, []);
-  const maxBottomHeight = () =>
-    Math.max(MIN_BOTTOM_HEIGHT, (workspaceRef.current?.clientHeight ?? 600) - MIN_FILES_HEIGHT);
-
   async function chooseFilesToUpload() {
     const paths = await pickFiles({ multiple: true, title: "Upload files" });
     if (paths) await upload(paths);
@@ -333,10 +306,9 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
 
   return (
     <section
-      ref={workspaceRef}
       aria-label={title}
       hidden={!active}
-      className="flex min-w-0 flex-1 flex-col gap-2.5 [&[hidden]]:hidden"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 [&[hidden]]:hidden"
     >
       {/* Actions for the whole connection; each pane shows its own path below. */}
       <div data-tauri-drag-region className="flex shrink-0 items-center gap-2">
@@ -362,10 +334,10 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
           <LocalPaneIcon size={17} />
         </ToolbarButton>
         <ToolbarButton
-          label={`${showActivity ? "Hide" : "Show"} activity${unseenProblem ? " (new errors)" : ""}`}
-          pressed={showActivity}
-          badge={unseenProblem}
-          onClick={toggleActivity}
+          label={`${activity.shown ? "Hide" : "Show"} activity${activity.unseenProblem ? " (new errors)" : ""}`}
+          pressed={activity.shown}
+          badge={activity.unseenProblem}
+          onClick={activity.onToggle}
         >
           <ActivityIcon size={17} />
         </ToolbarButton>
@@ -508,47 +480,6 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
             Dismiss
           </button>
         </div>
-      )}
-
-      {/* Transfers and the activity log share one bottom panel, side by side when both are shown. */}
-      {(transfers.items.length > 0 || showActivity) && (
-        <>
-          <Splitter
-            orientation="horizontal"
-            label="Resize transfers and activity"
-            // Dragging down shrinks the panel below.
-            value={Math.min(bottomHeight, maxBottomHeight())}
-            min={MIN_BOTTOM_HEIGHT}
-            max={maxBottomHeight()}
-            step={24}
-            perPixel={() => -1}
-            onChange={setBottomHeight}
-            onReset={() => setBottomHeight(DEFAULT_BOTTOM_HEIGHT)}
-            className="-my-2.5 h-2.5"
-          />
-          <div className="flex shrink-0 gap-2.5" style={{ height: Math.min(bottomHeight, maxBottomHeight()) }}>
-            <TransferList
-              className="min-w-0 flex-1"
-              items={transfers.items}
-              speed={transfers.speed}
-              onPause={transfers.pause}
-              onCancel={transfers.cancel}
-              onResume={transfers.resume}
-              onCancelAll={transfers.cancelAll}
-              onPauseAll={transfers.pauseAll}
-              onResumeAll={transfers.resumeAll}
-              onClearFinished={transfers.clearFinished}
-            />
-            {showActivity && (
-              <ActivityLog
-                entries={activity.entries}
-                onClear={activity.clear}
-                onClose={toggleActivity}
-                className="min-w-0 flex-1"
-              />
-            )}
-          </div>
-        </>
       )}
 
       {paneDrag.drag && (

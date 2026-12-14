@@ -25,19 +25,29 @@ export interface TransferItem {
 
 const keyOf = (update: { sessionId: number; id: number }) => `${update.sessionId}:${update.id}`;
 
-/**
- * The transfer list of one connection, built from the backend's `transfers` events.
- * `onFinished` gets the transfers that finished in each batch of updates.
- */
-export function useTransfers(sessionId: number, onFinished: (items: TransferItem[]) => void) {
+type FinishedListener = (items: TransferItem[]) => void;
+const finishedListeners = new Set<{ current: FinishedListener }>();
+
+/** Calls `listener` with the transfers that finished in each batch of updates, of every connection. */
+export function useFinishedTransfers(listener: FinishedListener) {
+  const ref = useRef(listener);
+  ref.current = listener;
+  useEffect(() => {
+    finishedListeners.add(ref);
+    return () => {
+      finishedListeners.delete(ref);
+    };
+  }, []);
+}
+
+/** The transfers of every connection in one list, built from the backend's `transfers` events. */
+export function useTransfers() {
   const [items, setItems] = useState<TransferItem[]>([]);
   // Updated synchronously, so consecutive batches build on each other.
   const itemsRef = useRef<TransferItem[]>([]);
   // Where each transfer sits in `itemsRef`, so an update for one of 50,000 transfers needs no search.
   const positionsRef = useRef(new Map<string, number>());
-  const onFinishedRef = useRef(onFinished);
-  onFinishedRef.current = onFinished;
-  // All transfers of the connection together, so the gaps between small files count as well.
+  // All transfers together, so the gaps between small files count as well.
   const throughputRef = useRef(new Throughput());
   const movedRef = useRef(0);
 
@@ -48,6 +58,12 @@ export function useTransfers(sessionId: number, onFinished: (items: TransferItem
     setItems(next);
   }, []);
 
+  /** Runs `command` once for each connection that still has a waiting, running or paused transfer. */
+  const forEachConnection = (command: (sessionId: number) => Promise<void>) => {
+    const sessions = new Set(itemsRef.current.filter((item) => !isFinished(item.status)).map((item) => item.sessionId));
+    for (const sessionId of sessions) void command(sessionId);
+  };
+
   useEffect(() => {
     const unlisten = api.onTransfers((updates) => {
       const now = performance.now();
@@ -55,7 +71,6 @@ export function useTransfers(sessionId: number, onFinished: (items: TransferItem
       const positions = positionsRef.current;
       const finished: TransferItem[] = [];
       for (const update of updates) {
-        if (update.sessionId !== sessionId) continue;
         const key = keyOf(update);
         if (update.type === "queued") {
           positions.set(key, next.length);
@@ -71,12 +86,12 @@ export function useTransfers(sessionId: number, onFinished: (items: TransferItem
       }
       throughputRef.current.record(now, movedRef.current);
       commit(next, positions);
-      if (finished.length > 0) onFinishedRef.current(finished);
+      if (finished.length > 0) for (const listener of finishedListeners) listener.current(finished);
     });
     return () => {
       void unlisten.then((stop) => stop());
     };
-  }, [sessionId, commit]);
+  }, [commit]);
 
   return {
     items,
@@ -84,10 +99,10 @@ export function useTransfers(sessionId: number, onFinished: (items: TransferItem
     speed: () => throughputRef.current.perSecond(performance.now()),
     pause: (item: TransferItem) => void api.pauseTransfer(item.sessionId, item.id),
     cancel: (item: TransferItem) => void api.cancelTransfer(item.sessionId, item.id),
-    /** Stops every waiting, running and paused transfer of this connection. */
-    cancelAll: () => void api.cancelAllTransfers(sessionId),
-    pauseAll: () => void api.pauseAllTransfers(sessionId),
-    resumeAll: () => void api.resumeAllTransfers(sessionId),
+    /** Stops every waiting, running and paused transfer. */
+    cancelAll: () => forEachConnection(api.cancelAllTransfers),
+    pauseAll: () => forEachConnection(api.pauseAllTransfers),
+    resumeAll: () => forEachConnection(api.resumeAllTransfers),
     /**
      * A paused transfer goes back to its place in the queue. A failed or cancelled one is queued again and
      * reappears at the end of the list. Both continue where they stopped.
@@ -108,6 +123,8 @@ export function useTransfers(sessionId: number, onFinished: (items: TransferItem
         .catch((caught) => commit([...itemsRef.current, { ...item, status: "failed", error: String(caught) }]));
     },
     clearFinished: () => commit(itemsRef.current.filter((item) => !isFinished(item.status))),
+    /** Drops the transfers of a closed connection: the backend has cancelled them, and they cannot be resumed. */
+    forget: (sessionId: number) => commit(itemsRef.current.filter((item) => item.sessionId !== sessionId)),
   };
 }
 
