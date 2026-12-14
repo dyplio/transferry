@@ -2,7 +2,7 @@
  * The folders each saved server was last left in, so reconnecting picks up where the user stopped.
  * Connections without a saved server share the last local folder used anywhere.
  */
-interface Folders {
+export interface Folders {
   local?: string;
   remote?: string;
 }

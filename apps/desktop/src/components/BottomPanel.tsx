@@ -16,7 +16,7 @@ interface Props {
   containerRef: RefObject<HTMLElement | null>;
   transfers: ReturnType<typeof useTransfers>;
   /** The name of the server each connection is open to. */
-  serverName: (sessionId: number) => string;
+  serverName: (connectionId: number) => string;
   activity: ActivityEntry[] | null;
   onClearActivity: () => void;
   onCloseActivity: () => void;

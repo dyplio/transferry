@@ -32,6 +32,8 @@ interface Props {
   /** Right-click on a row, or on the empty area with `entry` null. */
   onContextMenu: (entry: DirEntry | null, x: number, y: number) => void;
   onCommand: (command: PaneCommand) => void;
+  /** ⌘ + double-click (Ctrl elsewhere) on a folder opens it in a new tab, as in Finder. */
+  onOpenInNewTab?: (path: string) => void;
 }
 
 export type PaneCommand = "rename" | "delete" | "deletePermanently" | "newFolder";
@@ -65,6 +67,7 @@ export function FilePane({
   onDragOut,
   onContextMenu,
   onCommand,
+  onOpenInNewTab,
 }: Props) {
   const anchor = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -169,8 +172,10 @@ export function FilePane({
     onSelectionChange(next);
   }
 
-  function open(entry: DirEntry) {
-    if (entry.kind === "directory" || entry.kind === "symlink") directory.open(entry.path);
+  function open(entry: DirEntry, inNewTab = false) {
+    if (entry.kind !== "directory" && entry.kind !== "symlink") return;
+    if (inNewTab && onOpenInNewTab) onOpenInNewTab(entry.path);
+    else directory.open(entry.path);
   }
 
   function onRowPointerDown(event: PointerEvent, entry: DirEntry) {
@@ -310,7 +315,7 @@ export function FilePane({
                     if (!selected) select(entry, { metaKey: false, ctrlKey: false, shiftKey: false });
                     onContextMenu(entry, event.clientX, event.clientY);
                   }}
-                  onDoubleClick={() => open(entry)}
+                  onDoubleClick={(event) => open(entry, isMac ? event.metaKey : event.ctrlKey)}
                   className={`grid h-[30px] shrink-0 items-center gap-3 rounded-lg px-3 text-[13px] ${gridColumns} ${
                     selected ? "bg-(--accent) text-white" : "hover:bg-(--hover)"
                   } ${dropTarget ? "ring-2 ring-(--accent) ring-inset" : ""}`}

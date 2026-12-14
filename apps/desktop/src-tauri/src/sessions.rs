@@ -7,7 +7,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::RwLock;
-use transferry_core::{Backend, EntryKind, Metadata, RemotePath};
+use transferry_core::{Backend, EntryKind, Error, Metadata, RemotePath};
 use transferry_sftp::{
     Auth, SftpBackend, SftpConfig, agent_socket, default_ssh_config, expand_home, key_needs_passphrase, ssh_config_for,
 };
@@ -19,22 +19,34 @@ use crate::secrets::{Secret, Secrets};
 use crate::servers::AuthMethod;
 use crate::settings::SettingsStore;
 
+/// One tab: a session of its own on a connection, with its own folder.
 pub type SessionId = u32;
+pub type ConnectionId = u32;
 
-/// Open connections, keyed by an id the frontend holds on to.
+/// Open connections and their sessions, keyed by ids the frontend holds on to.
 #[derive(Default)]
 pub struct Sessions {
     next_id: AtomicU32,
     open: RwLock<HashMap<SessionId, Arc<Session>>>,
+    connections: RwLock<HashMap<ConnectionId, Arc<Connection>>>,
+}
+
+/// A connection to a server, shared by all of its tabs, with the one transfer queue they share.
+pub struct Connection {
+    pub id: ConnectionId,
+    /// `user@host`, as the activity log names the connection.
+    pub label: String,
+    pub transfers: Transfers,
+    /// The transfers' own session on the connection, or the first tab's if the server allows no second one.
+    transfer_backend: Arc<dyn Backend>,
+    /// Signs in again for a tab when the server allows no further session on this connection.
+    config: SftpConfig,
 }
 
 pub struct Session {
-    /// `user@host`, as the activity log names the connection.
     pub label: String,
     pub backend: Arc<dyn Backend>,
-    pub transfers: Transfers,
-    /// The transfers' own session on the connection, or `backend` again if the server allows no second one.
-    transfer_backend: Arc<dyn Backend>,
+    pub connection: Arc<Connection>,
 }
 
 impl Sessions {
@@ -45,6 +57,26 @@ impl Sessions {
             .get(&id)
             .cloned()
             .ok_or_else(|| CommandError::other("this connection has been closed"))
+    }
+
+    pub async fn connection(&self, id: ConnectionId) -> Result<Arc<Connection>, CommandError> {
+        self.connections
+            .read()
+            .await
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| CommandError::other("this connection has been closed"))
+    }
+
+    async fn insert(&self, backend: Arc<dyn Backend>, connection: Arc<Connection>) -> SessionId {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let session = Session {
+            label: connection.label.clone(),
+            backend,
+            connection,
+        };
+        self.open.write().await.insert(id, Arc::new(session));
+        id
     }
 }
 
@@ -71,8 +103,10 @@ pub struct ConnectRequest {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
     id: SessionId,
+    connection_id: ConnectionId,
     label: String,
     home: RemotePath,
 }
@@ -158,7 +192,7 @@ pub async fn connect(
                     .ok_or_else(|| CommandError::password_required("Enter the password to connect."))?,
             }),
         };
-        let backend = SftpBackend::connect(SftpConfig {
+        let config = SftpConfig {
             host: request.host,
             port: request.port,
             username: request.username,
@@ -167,13 +201,13 @@ pub async fn connect(
             trusted_fingerprint: request.trusted_fingerprint,
             replace_fingerprint: request.replace_fingerprint,
             keepalive: settings.keep_alive(),
-        })
-        .await?;
+        };
+        let backend = SftpBackend::connect(config.clone()).await?;
         let home = backend.home().await?;
-        Ok::<_, CommandError>((backend, home))
+        Ok::<_, CommandError>((backend, home, config))
     }
     .await;
-    let (backend, home) = match connected {
+    let (backend, home, mut config) = match connected {
         Ok(connected) => connected,
         Err(error) => {
             let event = if error.awaits_confirmation() {
@@ -195,7 +229,7 @@ pub async fn connect(
     }
     event.record(&app);
 
-    let id = sessions.next_id.fetch_add(1, Ordering::Relaxed);
+    let connection_id = sessions.next_id.fetch_add(1, Ordering::Relaxed);
     let backend: Arc<dyn Backend> = Arc::new(backend);
     // A session of their own on the same connection, so that browsing does not wait behind the transfers.
     let transfer_backend: Arc<dyn Backend> = match backend.open_session().await {
@@ -209,16 +243,92 @@ pub async fn connect(
         }
     };
     let (transfers, events) = Transfers::with_limits(transfer_backend.clone(), settings.concurrent_transfers, limits);
-    crate::transfers::forward_events(app, id, label.clone(), events);
+    crate::transfers::forward_events(app, connection_id, label.clone(), events);
 
-    let session = Arc::new(Session {
+    // The key is in known_hosts by now: signing in again must not trust anything new.
+    config.trusted_fingerprint = None;
+    config.replace_fingerprint = None;
+    let connection = Arc::new(Connection {
+        id: connection_id,
         label: label.clone(),
-        backend,
         transfers,
         transfer_backend,
+        config,
     });
-    sessions.open.write().await.insert(id, session);
-    Ok(SessionInfo { id, label, home })
+    sessions
+        .connections
+        .write()
+        .await
+        .insert(connection_id, connection.clone());
+    let id = sessions.insert(backend, connection).await;
+    Ok(SessionInfo {
+        id,
+        connection_id,
+        label,
+        home,
+    })
+}
+
+/// Opens another tab on the connection of `session_id`: a session of its own on the same connection, so
+/// nobody signs in again. If the server allows no further session, the tab signs in on a connection of its
+/// own with the same credentials, and still shares the connection's transfer queue.
+#[tauri::command]
+pub async fn open_tab(
+    session_id: SessionId,
+    app: AppHandle,
+    sessions: State<'_, Sessions>,
+) -> Result<SessionInfo, CommandError> {
+    let session = sessions.get(session_id).await?;
+    let connection = session.connection.clone();
+    let backend: Arc<dyn Backend> = match session.backend.open_session().await {
+        Ok(backend) => Arc::from(backend),
+        Err(Error::Unsupported(_)) => {
+            let backend = SftpBackend::connect(connection.config.clone()).await?;
+            Event::new(Level::Info, "Opened a second connection for the new tab")
+                .connection(&connection.label)
+                .detail("The server allows no further session on one connection")
+                .record(&app);
+            Arc::new(backend)
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let home = backend.home().await?;
+    let label = connection.label.clone();
+    let connection_id = connection.id;
+    let id = sessions.insert(backend, connection).await;
+    Ok(SessionInfo {
+        id,
+        connection_id,
+        label,
+        home,
+    })
+}
+
+/// Closes a tab. The last tab of a connection disconnects it, which stops its transfers.
+#[tauri::command]
+pub async fn close_tab(
+    session_id: SessionId,
+    app: AppHandle,
+    sessions: State<'_, Sessions>,
+) -> Result<(), CommandError> {
+    let Some(session) = sessions.open.write().await.remove(&session_id) else {
+        return Ok(());
+    };
+    let connection = session.connection.clone();
+    let others = sessions
+        .open
+        .read()
+        .await
+        .values()
+        .any(|other| other.connection.id == connection.id);
+    if !others {
+        return end_connection(&app, &sessions, connection, vec![session]).await;
+    }
+    // Without a second session, the transfers run on this tab's, which has to stay open for them.
+    if !Arc::ptr_eq(&session.backend, &connection.transfer_backend) {
+        let _ = session.backend.close().await;
+    }
+    Ok(())
 }
 
 /// `None` when the key needs no passphrase; reads the keychain only for an encrypted key.
@@ -267,28 +377,51 @@ async fn saved_secret(
         .map_err(|error| CommandError::other(error.to_string()))?
 }
 
+/// Closes a connection with all of its tabs and stops its transfers.
 #[tauri::command]
 pub async fn disconnect(
-    session_id: SessionId,
+    connection_id: ConnectionId,
     app: AppHandle,
     sessions: State<'_, Sessions>,
 ) -> Result<(), CommandError> {
-    let session = sessions.open.write().await.remove(&session_id);
-    if let Some(session) = session {
-        session.transfers.cancel_all();
-        // The connection ends with the last of its sessions.
-        let _ = session.transfer_backend.close().await;
-        let closed = session.backend.close().await;
-        let event = match &closed {
-            Ok(()) => Event::new(Level::Info, "Disconnected"),
-            Err(error) => {
-                Event::new(Level::Warning, "Disconnected, but closing the connection failed").detail(error.to_string())
-            }
-        };
-        event.connection(&session.label).record(&app);
-        closed?;
+    let Ok(connection) = sessions.connection(connection_id).await else {
+        return Ok(());
+    };
+    let mut tabs = Vec::new();
+    sessions.open.write().await.retain(|_, session| {
+        let keep = session.connection.id != connection_id;
+        if !keep {
+            tabs.push(session.clone());
+        }
+        keep
+    });
+    end_connection(&app, &sessions, connection, tabs).await
+}
+
+async fn end_connection(
+    app: &AppHandle,
+    sessions: &Sessions,
+    connection: Arc<Connection>,
+    tabs: Vec<Arc<Session>>,
+) -> Result<(), CommandError> {
+    sessions.connections.write().await.remove(&connection.id);
+    connection.transfers.cancel_all();
+    // Each session counts on its connection, which ends with the last of them.
+    let _ = connection.transfer_backend.close().await;
+    let mut closed = Ok(());
+    for tab in tabs {
+        if let Err(error) = tab.backend.close().await {
+            closed = Err(error);
+        }
     }
-    Ok(())
+    let event = match &closed {
+        Ok(()) => Event::new(Level::Info, "Disconnected"),
+        Err(error) => {
+            Event::new(Level::Warning, "Disconnected, but closing the connection failed").detail(error.to_string())
+        }
+    };
+    event.connection(&connection.label).record(app);
+    Ok(closed?)
 }
 
 #[tauri::command]

@@ -10,7 +10,7 @@ use transferry_transfer::{OnConflict, Transfer, TransferEvent, TransferId};
 
 use crate::activity::{Event, Level, record_all, took};
 use crate::error::CommandError;
-use crate::sessions::{SessionId, Sessions};
+use crate::sessions::{ConnectionId, SessionId, Sessions};
 use crate::settings::SettingsStore;
 
 /// What to do with files that already exist at the destination.
@@ -87,7 +87,7 @@ pub async fn upload(
         })
         .collect::<Result<Vec<_>, CommandError>>()?;
     for (upload, size) in uploads {
-        session.transfers.enqueue(upload, on_conflict, size);
+        session.connection.transfers.enqueue(upload, on_conflict, size);
     }
     Ok(())
 }
@@ -138,7 +138,7 @@ pub async fn download(
         Conflict::Resume => OnConflict::Resume,
     };
     for (download, size) in downloads {
-        session.transfers.enqueue(download, on_conflict, size);
+        session.connection.transfers.enqueue(download, on_conflict, size);
     }
     Ok(())
 }
@@ -146,7 +146,7 @@ pub async fn download(
 /// Queues a failed or cancelled transfer again, continuing where it stopped.
 #[tauri::command]
 pub async fn retry_transfer(
-    session_id: SessionId,
+    connection_id: ConnectionId,
     transfer: TransferRequest,
     sessions: State<'_, Sessions>,
 ) -> Result<(), CommandError> {
@@ -162,7 +162,7 @@ pub async fn retry_transfer(
         Direction::Download => Transfer::Download { remote, local },
     };
     sessions
-        .get(session_id)
+        .connection(connection_id)
         .await?
         .transfers
         .enqueue(transfer, OnConflict::Resume, size);
@@ -172,50 +172,59 @@ pub async fn retry_transfer(
 /// Stops a waiting or running transfer until it is resumed. A running one stops after its current chunk.
 #[tauri::command]
 pub async fn pause_transfer(
-    session_id: SessionId,
+    connection_id: ConnectionId,
     id: TransferId,
     sessions: State<'_, Sessions>,
 ) -> Result<(), CommandError> {
-    sessions.get(session_id).await?.transfers.pause(id);
+    sessions.connection(connection_id).await?.transfers.pause(id);
     Ok(())
 }
 
 #[tauri::command]
 pub async fn resume_transfer(
-    session_id: SessionId,
+    connection_id: ConnectionId,
     id: TransferId,
     sessions: State<'_, Sessions>,
 ) -> Result<(), CommandError> {
-    sessions.get(session_id).await?.transfers.resume(id);
+    sessions.connection(connection_id).await?.transfers.resume(id);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn pause_all_transfers(session_id: SessionId, sessions: State<'_, Sessions>) -> Result<(), CommandError> {
-    sessions.get(session_id).await?.transfers.pause_all();
+pub async fn pause_all_transfers(
+    connection_id: ConnectionId,
+    sessions: State<'_, Sessions>,
+) -> Result<(), CommandError> {
+    sessions.connection(connection_id).await?.transfers.pause_all();
     Ok(())
 }
 
 #[tauri::command]
-pub async fn resume_all_transfers(session_id: SessionId, sessions: State<'_, Sessions>) -> Result<(), CommandError> {
-    sessions.get(session_id).await?.transfers.resume_all();
+pub async fn resume_all_transfers(
+    connection_id: ConnectionId,
+    sessions: State<'_, Sessions>,
+) -> Result<(), CommandError> {
+    sessions.connection(connection_id).await?.transfers.resume_all();
     Ok(())
 }
 
 #[tauri::command]
 pub async fn cancel_transfer(
-    session_id: SessionId,
+    connection_id: ConnectionId,
     id: TransferId,
     sessions: State<'_, Sessions>,
 ) -> Result<(), CommandError> {
-    sessions.get(session_id).await?.transfers.cancel(id);
+    sessions.connection(connection_id).await?.transfers.cancel(id);
     Ok(())
 }
 
 /// Stops every waiting, running and paused transfer of the connection. Partial files stay, so each can be resumed.
 #[tauri::command]
-pub async fn cancel_all_transfers(session_id: SessionId, sessions: State<'_, Sessions>) -> Result<(), CommandError> {
-    sessions.get(session_id).await?.transfers.cancel_all();
+pub async fn cancel_all_transfers(
+    connection_id: ConnectionId,
+    sessions: State<'_, Sessions>,
+) -> Result<(), CommandError> {
+    sessions.connection(connection_id).await?.transfers.cancel_all();
     Ok(())
 }
 
@@ -229,7 +238,7 @@ const MAX_BATCH: usize = 5000;
 /// and how each one ended to the activity log.
 pub fn forward_events(
     app: AppHandle,
-    session_id: SessionId,
+    connection_id: ConnectionId,
     connection: String,
     mut events: UnboundedReceiver<TransferEvent>,
 ) {
@@ -241,7 +250,7 @@ pub fn forward_events(
             let mut outcomes = Vec::new();
             let mut stopped = Vec::new();
             for event in batch.drain(..) {
-                let update = TransferUpdate::new(session_id, event);
+                let update = TransferUpdate::new(connection_id, event);
                 if let Some(event) = activity(&mut running, &update) {
                     let event = event.connection(&connection);
                     if matches!(update.change, Change::Cancelled) {
@@ -349,7 +358,7 @@ fn activity(running: &mut HashMap<TransferId, Running>, update: &TransferUpdate)
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TransferUpdate {
-    session_id: SessionId,
+    connection_id: ConnectionId,
     id: TransferId,
     #[serde(flatten)]
     change: Change,
@@ -388,7 +397,7 @@ enum Change {
 }
 
 impl TransferUpdate {
-    fn new(session_id: SessionId, event: TransferEvent) -> Self {
+    fn new(connection_id: ConnectionId, event: TransferEvent) -> Self {
         let id = event.id();
         let change = match event {
             TransferEvent::Queued { transfer, size, .. } => match transfer {
@@ -416,7 +425,11 @@ impl TransferUpdate {
             TransferEvent::Paused { transferred, .. } => Change::Paused { transferred },
             TransferEvent::Resumed { .. } => Change::Resumed,
         };
-        Self { session_id, id, change }
+        Self {
+            connection_id,
+            id,
+            change,
+        }
     }
 }
 

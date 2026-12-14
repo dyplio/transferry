@@ -9,7 +9,7 @@ interface Props {
   className?: string;
   items: TransferItem[];
   /** The server a transfer's connection is open to. */
-  serverName: (sessionId: number) => string;
+  serverName: (connectionId: number) => string;
   /** Bytes per second of all transfers together, `null` until measured. */
   speed: () => number | null;
   onPause: (item: TransferItem) => void;
@@ -157,7 +157,7 @@ function Rows({ items, serverName, onPause, onCancel, onResume }: Omit<Props, He
         <TransferRow
           key={item.key}
           item={item}
-          server={serverName(item.sessionId)}
+          server={serverName(item.connectionId)}
           onPause={onPause}
           onCancel={onCancel}
           onResume={onResume}
