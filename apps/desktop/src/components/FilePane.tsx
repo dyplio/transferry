@@ -4,7 +4,15 @@ import type { PaneId } from "../hooks/useDragAndDrop";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useVirtualRows } from "../hooks/useVirtualRows";
 import type { DirEntry } from "../lib/api";
-import { formatDate, formatPermissions, formatSize, NAME_ORDER, type SortKey, sortEntries } from "../lib/format";
+import {
+  formatDate,
+  formatPermissions,
+  formatSize,
+  NAME_ORDER,
+  plural,
+  type SortKey,
+  sortEntries,
+} from "../lib/format";
 import { ChevronDownIcon, FileIcon, FolderIcon } from "./Icons";
 import { Splitter } from "./Splitter";
 
@@ -70,6 +78,25 @@ export function FilePane({
     [sorted, needle],
   );
   const rows = useVirtualRows(list, visible.length, ROW_HEIGHT, LIST_INSET);
+  const status = useMemo(() => {
+    if (!listing) return null;
+    const total = listing.entries.length;
+    // Counted from the selection that is still in this folder: it can hold paths of the folder before.
+    let selected = 0;
+    let bytes = 0;
+    if (selection.size > 0) {
+      for (const entry of listing.entries) {
+        if (!selection.has(entry.path)) continue;
+        selected++;
+        if (entry.kind === "file" && entry.size !== null) bytes += entry.size;
+      }
+    }
+    if (selected > 0) {
+      return `${selected.toLocaleString()} of ${total.toLocaleString()} selected${bytes > 0 ? `, ${formatSize(bytes)}` : ""}`;
+    }
+    if (needle) return `${visible.length.toLocaleString()} of ${plural(total, "item")}`;
+    return plural(total, "item");
+  }, [listing, selection, needle, visible]);
   const width = (column: SizedColumn) => `${widths[column] ?? DEFAULT_WIDTHS[column]}px`;
   // Narrow panes, e.g. a resized local pane, show only name and size.
   const columns = {
@@ -311,6 +338,12 @@ export function FilePane({
           </>
         )}
       </div>
+
+      {status && !error && (
+        <div className="truncate border-t border-(--line) px-[18px] py-1.5 text-center text-[11px] text-(--muted) tabular-nums">
+          {status}
+        </div>
+      )}
 
       {dropHint && (
         <div
