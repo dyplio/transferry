@@ -29,7 +29,8 @@ export function ContextMenu({ x, y, items, onClose, anchor }: Props) {
       left: Math.max(EDGE, Math.min(x, window.innerWidth - width - EDGE)),
       top: Math.max(EDGE, Math.min(y, window.innerHeight - height - EDGE)),
     });
-    menu.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
+    // The menu itself takes the focus, so no item looks chosen before the pointer or an arrow key gets there.
+    menu.focus();
   }, [x, y]);
 
   useEffect(() => {
@@ -59,7 +60,9 @@ export function ContextMenu({ x, y, items, onClose, anchor }: Props) {
     const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)") ?? [])];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const step = event.key === "ArrowDown" ? 1 : -1;
-    buttons[(index + step + buttons.length) % buttons.length]?.focus();
+    // Nothing focused yet: ↓ starts at the first item, ↑ at the last.
+    const next = index < 0 ? (step > 0 ? 0 : buttons.length - 1) : (index + step + buttons.length) % buttons.length;
+    buttons[next]?.focus();
   }
 
   // In the body, because a frosted panel (backdrop-filter) would otherwise become the menu's frame: the menu would
@@ -71,7 +74,7 @@ export function ContextMenu({ x, y, items, onClose, anchor }: Props) {
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onContextMenu={(event) => event.preventDefault()}
-      className="card fixed z-40 flex min-w-[200px] flex-col rounded-xl p-1 text-[13px]"
+      className="card fixed z-40 outline-none flex min-w-[200px] flex-col rounded-xl p-1 text-[13px]"
       style={position}
     >
       {items.map((item, index) =>
@@ -84,11 +87,13 @@ export function ContextMenu({ x, y, items, onClose, anchor }: Props) {
             type="button"
             role="menuitem"
             disabled={item.disabled}
+            // The pointer moves the focus, so only one item is ever highlighted, as in native menus.
+            onPointerMove={(event) => event.currentTarget.focus()}
             onClick={() => {
               onClose();
               item.onSelect();
             }}
-            className={`flex h-7 items-center justify-between gap-6 rounded-md px-2.5 text-left outline-none enabled:hover:bg-(--accent) enabled:hover:text-white enabled:focus:bg-(--accent) enabled:focus:text-white disabled:text-(--faint) ${
+            className={`flex h-7 items-center justify-between gap-6 rounded-md px-2.5 text-left outline-none enabled:focus:bg-(--accent) enabled:focus:text-white disabled:text-(--faint) ${
               item.danger ? "text-(--danger)" : ""
             }`}
           >

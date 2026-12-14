@@ -175,9 +175,24 @@ fn edit_folder(app: &AppHandle) -> Result<PathBuf, CommandError> {
     Ok(cache.join("edits").join(format!("{now:x}")))
 }
 
+/// Files without an extension, or with one no app claims, are common on servers (config files, logs, exports).
+/// The system has no app for them, so they open in its text editor instead.
+#[cfg(target_os = "macos")]
+const TEXT_EDITOR: Option<&str> = Some("TextEdit");
+#[cfg(target_os = "windows")]
+const TEXT_EDITOR: Option<&str> = Some("notepad");
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const TEXT_EDITOR: Option<&str> = None;
+
 fn open_in_app(app: &AppHandle, local: &Path) -> Result<(), CommandError> {
-    app.opener()
-        .open_path(local.to_string_lossy(), None::<&str>)
+    let path = local.to_string_lossy();
+    let opener = app.opener();
+    opener
+        .open_path(path.clone(), None::<&str>)
+        .or_else(|error| match TEXT_EDITOR {
+            Some(editor) => opener.open_path(path, Some(editor)),
+            None => Err(error),
+        })
         .map_err(|error| CommandError::other(format!("could not open {}: {error}", local.display())))
 }
 
