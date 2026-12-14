@@ -57,6 +57,7 @@ pub fn run() {
             files::rename_local,
             files::move_local,
             files::trash_local,
+            files::delete_local,
             transfers::upload,
             transfers::download,
             transfers::resume_transfer,

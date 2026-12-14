@@ -34,8 +34,8 @@ import { TransferList } from "./TransferList";
 
 const thisComputer = isMac ? "This Mac" : navigator.userAgent.includes("Windows") ? "This PC" : "This computer";
 const shortcuts = isMac
-  ? { delete: "⌘⌫", newFolder: "⇧⌘N", refresh: "⌘R" }
-  : { delete: "Del", newFolder: "Ctrl+Shift+N", refresh: "Ctrl+R" };
+  ? { delete: "⌘⌫", deletePermanently: "⌥⌘⌫", newFolder: "⇧⌘N", refresh: "⌘R" }
+  : { delete: "Del", deletePermanently: "Shift+Del", newFolder: "Ctrl+Shift+N", refresh: "Ctrl+R" };
 
 const DEFAULT_LOCAL_SHARE = 50;
 const DEFAULT_BOTTOM_HEIGHT = 210;
@@ -182,7 +182,6 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
       directory: remote,
       selected: selectedRemote,
       select: (paths) => setRemoteSelection(new Set(paths)),
-      trash: false,
       createDirectory: (directory, name) => api.createRemoteDirectory(session.id, directory, name),
       createFile: (directory, name) => api.createRemoteFile(session.id, directory, name),
       rename: (path, name) => api.renameRemote(session.id, path, name),
@@ -193,12 +192,12 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
       directory: local,
       selected: selectedLocal,
       select: (paths) => setLocalSelection(new Set(paths)),
-      trash: true,
       createDirectory: api.createLocalDirectory,
       createFile: api.createLocalFile,
       rename: api.renameLocal,
       move: api.moveLocal,
-      remove: (paths) => ({ done: api.trashLocal(paths) }),
+      remove: (paths) => ({ done: api.deleteLocal(paths) }),
+      trash: api.trashLocal,
     },
   };
   const files = useFileOperations(panes, setNotice);
@@ -206,6 +205,7 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
   function runCommand(pane: PaneId, command: PaneCommand) {
     if (command === "rename") files.rename(pane);
     else if (command === "delete") files.remove(pane);
+    else if (command === "deletePermanently") files.remove(pane, true);
     else files.newFolder(pane);
   }
 
@@ -229,18 +229,26 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
     } else {
       items.push({ label: "Upload", onSelect: () => void upload(selected.map((entry) => entry.path)) });
     }
-    items.push(
-      "separator",
-      { label: "Rename…", shortcut: "F2", disabled: !single, onSelect: () => files.rename(pane) },
-      {
-        label: pane === "local" ? "Move to Trash" : "Delete…",
-        shortcut: shortcuts.delete,
-        danger: pane === "remote",
-        onSelect: () => files.remove(pane),
-      },
-      "separator",
-      ...create,
-    );
+    items.push("separator", {
+      label: "Rename…",
+      shortcut: "F2",
+      disabled: !single,
+      onSelect: () => files.rename(pane),
+    });
+    if (panes[pane].trash) {
+      items.push(
+        { label: "Move to Trash", shortcut: shortcuts.delete, onSelect: () => files.remove(pane) },
+        {
+          label: "Delete Immediately…",
+          shortcut: shortcuts.deletePermanently,
+          danger: true,
+          onSelect: () => files.remove(pane, true),
+        },
+      );
+    } else {
+      items.push({ label: "Delete…", shortcut: shortcuts.delete, danger: true, onSelect: () => files.remove(pane) });
+    }
+    items.push("separator", ...create);
     return items;
   }
 
