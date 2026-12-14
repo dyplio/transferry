@@ -7,7 +7,7 @@ import { usePersistentState } from "../hooks/usePersistentState";
 import { useFinishedTransfers } from "../hooks/useTransfers";
 import { api, type Crumb, type DirEntry, errorMessage, isCommandError, type Session } from "../lib/api";
 import { localName, localParent, plural, remoteCrumbs, remoteParent } from "../lib/format";
-import { lastFolders, rememberLocalFolder, rememberRemoteFolder } from "../lib/lastFolders";
+import { type Folders, lastFolders, rememberLocalFolder, rememberRemoteFolder } from "../lib/lastFolders";
 import { ConflictDialog, type PendingConflict } from "./ConflictDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { FilePane, type PaneCommand } from "./FilePane";
@@ -48,9 +48,29 @@ interface Props {
   onShowSidebar: () => void;
   /** The activity log lives in the window's bottom panel; the toolbar shows and hides it. */
   activity: { shown: boolean; unseenProblem: boolean; onToggle: () => void };
+  /** Where a new tab starts: the folders of the tab it was opened from. Else where the server was last left. */
+  start?: Folders;
+  /** Tells the app which folders this tab shows, for its tab and for tabs opened from it. */
+  onFolders: (folders: Folders) => void;
+  /** The server's tabs, between the toolbar and the paths, once there is more than one. */
+  tabBar?: ReactNode;
+  /** Opens a server folder in a new tab, next to the local folder this tab shows. */
+  onOpenInNewTab: (folders: Folders) => void;
 }
 
-export function Workspace({ session, serverId, title, active, sidebarOpen, onShowSidebar, activity }: Props) {
+export function Workspace({
+  session,
+  serverId,
+  title,
+  active,
+  sidebarOpen,
+  onShowSidebar,
+  activity,
+  start,
+  onFolders,
+  tabBar,
+  onOpenInNewTab,
+}: Props) {
   const [showLocal, setShowLocal] = useState(false);
   // In percent of the width both panes share.
   const [localShare, setLocalShare] = usePersistentState("layout.localShare", DEFAULT_LOCAL_SHARE);
@@ -61,7 +81,7 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
   const [menu, setMenu] = useState<{ pane: PaneId; onEntry: boolean; x: number; y: number } | null>(null);
 
   // Read once, so going back to the first folder later does not jump to wherever the user went since.
-  const [startFolders] = useState(() => lastFolders(serverId));
+  const [startFolders] = useState(() => start ?? lastFolders(serverId));
   const loadRemote = useCallback(
     async (path?: string) => {
       const list = async (target: string) => ({
@@ -100,6 +120,11 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
   useEffect(() => {
     if (remotePath && serverId) rememberRemoteFolder(serverId, remotePath);
   }, [serverId, remotePath]);
+  const onFoldersRef = useRef(onFolders);
+  onFoldersRef.current = onFolders;
+  useEffect(() => {
+    onFoldersRef.current({ remote: remotePath, local: localPath });
+  }, [remotePath, localPath]);
 
   const [remoteSelection, setRemoteSelection] = useSelection(remotePath);
   const [localSelection, setLocalSelection] = useSelection(localPath);
@@ -109,7 +134,7 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
   useFinishedTransfers((finished) => {
     const panes = new Set<PaneId>();
     for (const item of finished) {
-      if (item.sessionId !== session.id) continue;
+      if (item.connectionId !== session.connectionId) continue;
       if (item.direction === "upload" && remoteParent(item.remote) === remotePath) panes.add("remote");
       if (item.direction === "download" && localParent(item.local) === localPath) panes.add("local");
     }
@@ -204,6 +229,12 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
     const single = selected.length === 1 ? selected[0] : null;
     const items: MenuItem[] = [];
     if (single?.kind === "directory") items.push({ label: "Open", onSelect: () => directory.open(single.path) });
+    if (single?.kind === "directory" && pane === "remote") {
+      items.push({
+        label: "Open in New Tab",
+        onSelect: () => onOpenInNewTab({ remote: single.path, local: localPath }),
+      });
+    }
     if (pane === "remote") {
       items.push({
         label: showLocal ? "Download Here" : "Download",
@@ -366,6 +397,7 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
         </button>
       </div>
 
+      {tabBar}
       <div ref={panesRef} className="flex min-h-0 flex-1">
         {showLocal && (
           <>
@@ -451,6 +483,7 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
             onDragOut={(entries, x, y) => paneDrag.start("remote", entries, x, y)}
             onContextMenu={openMenu("remote")}
             onCommand={(command) => runCommand("remote", command)}
+            onOpenInNewTab={(path) => onOpenInNewTab({ remote: path, local: localPath })}
           />
         </div>
       </div>

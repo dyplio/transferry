@@ -6,7 +6,8 @@ export type TransferStatus = "queued" | "active" | "done" | "skipped" | "failed"
 
 export interface TransferItem {
   key: string;
-  sessionId: number;
+  /** Transfers belong to the connection, which all of its tabs share. */
+  connectionId: number;
   id: number;
   direction: Direction;
   name: string;
@@ -23,7 +24,7 @@ export interface TransferItem {
   throughput?: Throughput;
 }
 
-const keyOf = (update: { sessionId: number; id: number }) => `${update.sessionId}:${update.id}`;
+const keyOf = (update: { connectionId: number; id: number }) => `${update.connectionId}:${update.id}`;
 
 type FinishedListener = (items: TransferItem[]) => void;
 const finishedListeners = new Set<{ current: FinishedListener }>();
@@ -59,9 +60,9 @@ export function useTransfers() {
   }, []);
 
   /** Runs `command` once for each connection that still has a waiting, running or paused transfer. */
-  const forEachConnection = (command: (sessionId: number) => Promise<void>) => {
-    const sessions = new Set(itemsRef.current.filter((item) => !isFinished(item.status)).map((item) => item.sessionId));
-    for (const sessionId of sessions) void command(sessionId);
+  const forEachConnection = (command: (connectionId: number) => Promise<void>) => {
+    const unfinished = itemsRef.current.filter((item) => !isFinished(item.status));
+    for (const connectionId of new Set(unfinished.map((item) => item.connectionId))) void command(connectionId);
   };
 
   useEffect(() => {
@@ -97,8 +98,8 @@ export function useTransfers() {
     items,
     /** Bytes per second of all transfers together, measured up to now. */
     speed: () => throughputRef.current.perSecond(performance.now()),
-    pause: (item: TransferItem) => void api.pauseTransfer(item.sessionId, item.id),
-    cancel: (item: TransferItem) => void api.cancelTransfer(item.sessionId, item.id),
+    pause: (item: TransferItem) => void api.pauseTransfer(item.connectionId, item.id),
+    cancel: (item: TransferItem) => void api.cancelTransfer(item.connectionId, item.id),
     /** Stops every waiting, running and paused transfer. */
     cancelAll: () => forEachConnection(api.cancelAllTransfers),
     pauseAll: () => forEachConnection(api.pauseAllTransfers),
@@ -109,12 +110,12 @@ export function useTransfers() {
      */
     resume: (item: TransferItem) => {
       if (item.status === "paused") {
-        void api.resumeTransfer(item.sessionId, item.id);
+        void api.resumeTransfer(item.connectionId, item.id);
         return;
       }
       commit(itemsRef.current.filter((candidate) => candidate.key !== item.key));
       api
-        .retryTransfer(item.sessionId, {
+        .retryTransfer(item.connectionId, {
           direction: item.direction,
           local: item.local,
           remote: item.remote,
@@ -123,8 +124,11 @@ export function useTransfers() {
         .catch((caught) => commit([...itemsRef.current, { ...item, status: "failed", error: String(caught) }]));
     },
     clearFinished: () => commit(itemsRef.current.filter((item) => !isFinished(item.status))),
+    /** How many transfers of the connection are waiting, running or paused. */
+    unfinished: (connectionId: number) =>
+      itemsRef.current.filter((item) => item.connectionId === connectionId && !isFinished(item.status)).length,
     /** Drops the transfers of a closed connection: the backend has cancelled them, and they cannot be resumed. */
-    forget: (sessionId: number) => commit(itemsRef.current.filter((item) => item.sessionId !== sessionId)),
+    forget: (connectionId: number) => commit(itemsRef.current.filter((item) => item.connectionId !== connectionId)),
   };
 }
 
@@ -132,10 +136,10 @@ export function useTransfers() {
 const isFinished = (status: TransferStatus) => status !== "queued" && status !== "active" && status !== "paused";
 
 function queuedItem(key: string, update: Extract<TransferUpdate, { type: "queued" }>): TransferItem {
-  const { sessionId, id, direction, name, local, remote, size } = update;
+  const { connectionId, id, direction, name, local, remote, size } = update;
   return {
     key,
-    sessionId,
+    connectionId,
     id,
     direction,
     name,

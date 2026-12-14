@@ -1,18 +1,31 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { type Connection, errorMessage, type SavedServer } from "../lib/api";
+import { errorMessage, type SavedServer } from "../lib/api";
 import { ContextMenu } from "./ContextMenu";
 import { ArrowRightIcon, PlusIcon, PowerIcon, ServerIcon, SidebarIcon } from "./Icons";
 import { isMac, sidebarShortcut, TRAFFIC_LIGHT_INSET } from "./layout";
 
+const newTabShortcut = isMac ? "⌘T" : "Ctrl+T";
+
+/** An open connection as the sidebar lists it. */
+export interface SidebarConnection {
+  id: number;
+  serverId: string | null;
+  title: string;
+  label: string;
+  /** How many tabs are open on it. */
+  tabs: number;
+}
+
 interface Props {
-  connections: Connection[];
+  connections: SidebarConnection[];
   activeId: number | null;
   servers: SavedServer[];
   /** The saved server being connected to, if any. */
   connectingId: string | null;
-  onActivate: (sessionId: number) => void;
-  onDisconnect: (sessionId: number) => void;
+  onActivate: (connectionId: number) => void;
+  onDisconnect: (connectionId: number) => void;
+  onNewTab: (connectionId: number) => void;
   /** Connects to this saved server; a popover next to its row asks for anything still missing. */
   onConnectTo: (serverId: string) => void;
   /** Opens the settings of this saved server, or of a new one without an id. */
@@ -28,6 +41,7 @@ export function Sidebar({
   connectingId,
   onActivate,
   onDisconnect,
+  onNewTab,
   onConnectTo,
   onEdit,
   onRemove,
@@ -37,6 +51,7 @@ export function Sidebar({
   // A click only selects: connecting is always deliberate (double-click, Enter, the menu or the connect button).
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ serverId: string; x: number; y: number } | null>(null);
+  const [connectionMenu, setConnectionMenu] = useState<{ connectionId: number; x: number; y: number } | null>(null);
   const idle = servers.filter((server) => !connections.some((connection) => connection.serverId === server.id));
 
   return (
@@ -66,35 +81,47 @@ export function Sidebar({
 
       <h2 className="mx-2 mb-1.5 text-[11px] font-semibold tracking-wider text-(--muted) uppercase">Connections</h2>
       <nav aria-label="Open connections" className="flex flex-col gap-0.5">
-        {connections.map(({ session, title }) => (
+        {connections.map(({ id, title, label, tabs }) => (
           <div
-            key={session.id}
-            className={`group flex items-center rounded-[10px] ${
-              session.id === activeId ? "bg-(--accent-soft)" : "hover:bg-(--hover)"
-            }`}
+            key={id}
+            className={`group flex items-center rounded-[10px] ${id === activeId ? "bg-(--accent-soft)" : "hover:bg-(--hover)"}`}
           >
             <button
               type="button"
-              aria-current={session.id === activeId}
-              onClick={() => onActivate(session.id)}
+              aria-current={id === activeId}
+              onClick={() => onActivate(id)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setConnectionMenu({ connectionId: id, x: event.clientX, y: event.clientY });
+              }}
               className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-left"
             >
               <ServerIcon size={18} className="shrink-0 text-(--accent)" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] font-medium">{title}</span>
-                <span className="block truncate text-[11px] text-(--muted)">{session.label}</span>
+                <span className="block truncate text-[11px] text-(--muted)">{label}</span>
               </span>
-              <span
-                role="img"
-                aria-label="Connected"
-                className="size-2 shrink-0 rounded-full bg-green-600 group-hover:hidden group-focus-within:hidden"
-              />
+              {tabs > 1 ? (
+                <span
+                  title={`${tabs} tabs open`}
+                  className="flex h-[18px] min-w-5 shrink-0 items-center justify-center rounded-full bg-(--accent-soft) px-1.5 text-[11px] font-semibold text-(--accent) tabular-nums group-hover:hidden group-focus-within:hidden"
+                >
+                  <span className="sr-only">{tabs} tabs open</span>
+                  <span aria-hidden="true">{tabs}</span>
+                </span>
+              ) : (
+                <span
+                  role="img"
+                  aria-label="Connected"
+                  className="size-2 shrink-0 rounded-full bg-green-600 group-hover:hidden group-focus-within:hidden"
+                />
+              )}
             </button>
             <button
               type="button"
               aria-label={`Disconnect from ${title}`}
-              title="Disconnect"
-              onClick={() => onDisconnect(session.id)}
+              title={tabs > 1 ? `Disconnect (closes ${tabs} tabs)` : "Disconnect"}
+              onClick={() => onDisconnect(id)}
               className="mr-1 hidden size-7 shrink-0 items-center justify-center rounded-full text-(--muted) group-hover:flex group-focus-within:flex hover:bg-(--hover) hover:text-(--danger)"
             >
               <PowerIcon size={14} />
@@ -188,6 +215,18 @@ export function Sidebar({
               disabled: menu.serverId === connectingId,
               onSelect: () => setRemoving(servers.find((server) => server.id === menu.serverId) ?? null),
             },
+          ]}
+        />
+      )}
+      {connectionMenu && (
+        <ContextMenu
+          x={connectionMenu.x}
+          y={connectionMenu.y}
+          onClose={() => setConnectionMenu(null)}
+          items={[
+            { label: "New Tab", shortcut: newTabShortcut, onSelect: () => onNewTab(connectionMenu.connectionId) },
+            "separator",
+            { label: "Disconnect", danger: true, onSelect: () => onDisconnect(connectionMenu.connectionId) },
           ]}
         />
       )}

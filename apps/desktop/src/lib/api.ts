@@ -82,13 +82,16 @@ export interface SavedServer {
   passphraseSaved?: boolean;
 }
 
+/** One tab: a session of its own on a connection. */
 export interface Session {
   id: number;
+  /** The connection the session runs on, which its other tabs and its transfers share. */
+  connectionId: number;
   label: string;
   home: string;
 }
 
-/** An open session as the app shows it, linked to the saved server it was opened from. */
+/** A new connection as the app shows it, linked to the saved server it was opened from. */
 export interface Connection {
   session: Session;
   serverId: string | null;
@@ -127,7 +130,7 @@ export type Conflict = "overwrite" | "skip" | "resume" | "keepBoth";
 
 export type Direction = "upload" | "download";
 
-export type TransferUpdate = { sessionId: number; id: number } & (
+export type TransferUpdate = { connectionId: number; id: number } & (
   | { type: "queued"; direction: Direction; name: string; local: string; remote: string; size: number | null }
   | { type: "started"; offset: number; total: number | null }
   | { type: "progress"; transferred: number; total: number | null }
@@ -181,7 +184,12 @@ export interface Settings {
 
 export const api = {
   connect: (request: ConnectRequest) => invoke<Session>("connect", { request }),
-  disconnect: (sessionId: number) => invoke<void>("disconnect", { sessionId }),
+  /** Closes the connection with all of its tabs and stops its transfers. */
+  disconnect: (connectionId: number) => invoke<void>("disconnect", { connectionId }),
+  /** Another tab on the same connection, without signing in again. */
+  openTab: (sessionId: number) => invoke<Session>("open_tab", { sessionId }),
+  /** The last tab of a connection disconnects it. */
+  closeTab: (sessionId: number) => invoke<void>("close_tab", { sessionId }),
   listServers: () => invoke<SavedServer[]>("list_servers"),
   saveServers: (servers: SavedServer[]) => invoke<void>("save_servers", { servers }),
   listSshConfigHosts: () => invoke<SshConfigHost[]>("list_ssh_config_hosts"),
@@ -237,16 +245,16 @@ export const api = {
   ) => invoke<void>("download", { sessionId, remoteFiles, localDir, onConflict }),
   /** Queues a failed or cancelled transfer again, continuing where it stopped. */
   retryTransfer: (
-    sessionId: number,
+    connectionId: number,
     transfer: { direction: Direction; local: string; remote: string; size: number | null },
-  ) => invoke<void>("retry_transfer", { sessionId, transfer }),
+  ) => invoke<void>("retry_transfer", { connectionId, transfer }),
   /** A running transfer stops after its current chunk and keeps what it moved. */
-  pauseTransfer: (sessionId: number, id: number) => invoke<void>("pause_transfer", { sessionId, id }),
-  resumeTransfer: (sessionId: number, id: number) => invoke<void>("resume_transfer", { sessionId, id }),
-  pauseAllTransfers: (sessionId: number) => invoke<void>("pause_all_transfers", { sessionId }),
-  resumeAllTransfers: (sessionId: number) => invoke<void>("resume_all_transfers", { sessionId }),
-  cancelTransfer: (sessionId: number, id: number) => invoke<void>("cancel_transfer", { sessionId, id }),
-  cancelAllTransfers: (sessionId: number) => invoke<void>("cancel_all_transfers", { sessionId }),
+  pauseTransfer: (connectionId: number, id: number) => invoke<void>("pause_transfer", { connectionId, id }),
+  resumeTransfer: (connectionId: number, id: number) => invoke<void>("resume_transfer", { connectionId, id }),
+  pauseAllTransfers: (connectionId: number) => invoke<void>("pause_all_transfers", { connectionId }),
+  resumeAllTransfers: (connectionId: number) => invoke<void>("resume_all_transfers", { connectionId }),
+  cancelTransfer: (connectionId: number, id: number) => invoke<void>("cancel_transfer", { connectionId, id }),
+  cancelAllTransfers: (connectionId: number) => invoke<void>("cancel_all_transfers", { connectionId }),
   /** Updates arrive in batches, in order, at most every 100 ms per connection. */
   onTransfers: (handler: (updates: TransferUpdate[]) => void): Promise<UnlistenFn> =>
     listen<TransferUpdate[]>("transfers", (event) => handler(event.payload)),
@@ -259,6 +267,9 @@ export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   updateSettings: (settings: Settings) => invoke<Settings>("update_settings", { settings }),
   openSettings: () => invoke<void>("open_settings"),
+  /** "new-tab" or "close-tab" from the macOS menu bar. */
+  onMenu: (handler: (command: string) => void): Promise<UnlistenFn> =>
+    listen<string>("menu", (event) => handler(event.payload)),
   onSettingsChanged: (handler: (settings: Settings) => void): Promise<UnlistenFn> =>
     listen<Settings>("settings-changed", (event) => handler(event.payload)),
 };

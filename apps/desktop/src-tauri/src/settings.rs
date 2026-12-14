@@ -6,10 +6,6 @@ use std::sync::RwLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-#[cfg(target_os = "macos")]
-use tauri::Wry;
-#[cfg(target_os = "macos")]
-use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder};
 use transferry_sftp::SftpConfig;
 use transferry_transfer::Limits;
@@ -21,8 +17,6 @@ use crate::servers::{config_file, file_error, write_atomically};
 const FILE_NAME: &str = "settings.json";
 const FILE_VERSION: u32 = 1;
 const WINDOW_LABEL: &str = "settings";
-#[cfg(target_os = "macos")]
-pub const MENU_ID: &str = "settings";
 const MAX_CONCURRENT_TRANSFERS: usize = 10;
 const MAX_KEEP_ALIVE_SECONDS: u64 = 3600;
 /// 10 GB/s, far beyond any connection; only keeps the bytes per second from overflowing.
@@ -218,23 +212,6 @@ pub fn open_settings_window(app: &AppHandle) -> tauri::Result<()> {
         .traffic_light_position(tauri::LogicalPosition::new(16.0, 21.0));
     builder.build()?;
     Ok(())
-}
-
-/// The default macOS menu with "Settings…" (⌘,) in the app menu, where Mac users look for it.
-#[cfg(target_os = "macos")]
-pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let menu = Menu::default(app)?;
-    if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() {
-        // After "About Transferry" and its separator.
-        app_menu.insert_items(
-            &[
-                &MenuItem::with_id(app, MENU_ID, "Settings…", true, Some("CmdOrCtrl+,"))?,
-                &PredefinedMenuItem::separator(app)?,
-            ],
-            2,
-        )?;
-    }
-    Ok(menu)
 }
 
 enum ReadError {

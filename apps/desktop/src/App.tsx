@@ -1,15 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { BottomPanel } from "./components/BottomPanel";
-import { isShortcut } from "./components/layout";
+import { DisconnectDialog } from "./components/DisconnectDialog";
+import { isMac, isShortcut } from "./components/layout";
 import { ConnectPopover, NEW_SERVER, ServerManager, ServerSheet } from "./components/ServerManager";
 import { Sidebar } from "./components/Sidebar";
+import { TabBar, type TabInfo } from "./components/TabBar";
 import { Workspace } from "./components/Workspace";
 import { useActivity } from "./hooks/useActivity";
 import { usePersistentState } from "./hooks/usePersistentState";
 import { useServers } from "./hooks/useServers";
 import { useTransfers } from "./hooks/useTransfers";
-import { api, type Connection } from "./lib/api";
-import { forgetServerFolders } from "./lib/lastFolders";
+import { api, type Connection, errorMessage, type Session } from "./lib/api";
+import { remoteCrumbs } from "./lib/format";
+import { type Folders, forgetServerFolders } from "./lib/lastFolders";
+
+/** A connection to a server with its tabs, each a session of its own on it. */
+interface OpenConnection {
+  id: number;
+  serverId: string | null;
+  title: string;
+  label: string;
+  tabs: Tab[];
+  /** The session id of the tab shown. */
+  activeTab: number;
+}
+
+interface Tab {
+  session: Session;
+  /** The folders it was opened in, when it came from another tab. */
+  start?: Folders;
+}
 
 /** A saved server the sidebar connects to. The popover stays hidden until it needs something typed. */
 interface PendingConnect {
@@ -21,8 +41,14 @@ interface PendingConnect {
 
 export function App() {
   const servers = useServers();
-  const [connections, setConnections] = useState<Connection[]>([]);
+  const [connections, setConnections] = useState<OpenConnection[]>([]);
+  /** The connection shown. */
   const [activeId, setActiveId] = useState<number | null>(null);
+  /** The folders each tab shows, by session id: they name the tabs, and new tabs start there. */
+  const [folders, setFolders] = useState<Record<number, Folders>>({});
+  const [tabError, setTabError] = useState<string | null>(null);
+  /** The last tab of a connection that still transfers, waiting for the user to confirm closing it. */
+  const [closing, setClosing] = useState<OpenConnection | null>(null);
   const [managerSelection, setManagerSelection] = useState<string | null>(null);
   // A new object for every request, so asking again for the same server connects again.
   const [managerRequest, setManagerRequest] = useState<{ serverId: string } | null>(null);
@@ -44,7 +70,7 @@ export function App() {
     setShowActivity((shown) => !shown);
   };
 
-  const active = connections.find((connection) => connection.session.id === activeId);
+  const active = connections.find((connection) => connection.id === activeId);
   // The full server manager is the start screen; once something is connected, the sheet takes its place.
   const managerShown = !active;
   // Until the user picks something, the first saved server is ready to connect.
@@ -75,11 +101,113 @@ export function App() {
     return () => window.removeEventListener("keydown", toggle);
   }, [managerShown, setSidebarOpen]);
 
-  function connected(connection: Connection) {
+  // ⌘T and ⌘W come from the menu bar on macOS, where the page never sees them; elsewhere from the keyboard.
+  const tabCommands = useRef({ newTab: () => {}, closeTab: () => {}, cycle: (_step: number) => {} });
+  tabCommands.current = {
+    newTab: () => active && void openTab(active.id),
+    closeTab: () => active && closeTab(active.id, active.activeTab),
+    cycle: cycleTab,
+  };
+  useEffect(() => {
+    const unlisten = api.onMenu((command) => {
+      if (command === "new-tab") tabCommands.current.newTab();
+      if (command === "close-tab") tabCommands.current.closeTab();
+    });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isMac && isShortcut(event, "t")) tabCommands.current.newTab();
+      else if (!isMac && isShortcut(event, "w")) tabCommands.current.closeTab();
+      // Ctrl+Tab everywhere; ⇧⌘] and ⇧⌘[ as in Safari and Finder.
+      else if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === "Tab") {
+        tabCommands.current.cycle(event.shiftKey ? -1 : 1);
+      } else if (
+        isMac &&
+        event.metaKey &&
+        event.shiftKey &&
+        (event.code === "BracketRight" || event.code === "BracketLeft")
+      ) {
+        tabCommands.current.cycle(event.code === "BracketRight" ? 1 : -1);
+      } else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      void unlisten.then((stop) => stop());
+    };
+  }, []);
+
+  function connected({ session, serverId, title }: Connection) {
     setPending(null);
     setSheet(null);
+    const connection = {
+      id: session.connectionId,
+      serverId,
+      title,
+      label: session.label,
+      tabs: [{ session }],
+      activeTab: session.id,
+    };
     setConnections((current) => [...current, connection]);
-    setActiveId(connection.session.id);
+    setActiveId(connection.id);
+  }
+
+  /** Opens a tab on `connectionId` next to its active tab, in `start` or else the active tab's folders. */
+  async function openTab(connectionId: number, start?: Folders) {
+    const connection = connections.find((candidate) => candidate.id === connectionId);
+    if (!connection) return;
+    setTabError(null);
+    try {
+      const session = await api.openTab(connection.activeTab);
+      const tab = { session, start: start ?? folders[connection.activeTab] };
+      setConnections((current) =>
+        current.map((candidate) => {
+          if (candidate.id !== connectionId) return candidate;
+          const after = candidate.tabs.findIndex((other) => other.session.id === candidate.activeTab) + 1;
+          const tabs = [...candidate.tabs.slice(0, after), tab, ...candidate.tabs.slice(after)];
+          return { ...candidate, tabs, activeTab: session.id };
+        }),
+      );
+      setActiveId(connectionId);
+    } catch (caught) {
+      setTabError(`Could not open a new tab: ${errorMessage(caught)}`);
+    }
+  }
+
+  function selectTab(connectionId: number, sessionId: number) {
+    setConnections((current) =>
+      current.map((connection) =>
+        connection.id === connectionId ? { ...connection, activeTab: sessionId } : connection,
+      ),
+    );
+  }
+
+  /** Shows the next tab of the active connection, or the previous one with `step` -1, wrapping around. */
+  function cycleTab(step: number) {
+    if (!active || active.tabs.length < 2) return;
+    const index = active.tabs.findIndex((tab) => tab.session.id === active.activeTab);
+    const next = active.tabs[(index + step + active.tabs.length) % active.tabs.length];
+    selectTab(active.id, next.session.id);
+  }
+
+  /** The last tab of a connection disconnects it; while it still transfers, only after asking. */
+  function closeTab(connectionId: number, sessionId: number) {
+    const connection = connections.find((candidate) => candidate.id === connectionId);
+    if (!connection) return;
+    if (connection.tabs.length === 1) {
+      if (transfers.unfinished(connectionId) > 0) setClosing(connection);
+      else void disconnect(connectionId);
+      return;
+    }
+    const index = connection.tabs.findIndex((tab) => tab.session.id === sessionId);
+    const tabs = connection.tabs.filter((tab) => tab.session.id !== sessionId);
+    // Like Safari: the tab to the right takes over, or the one to the left at the end.
+    const activeTab =
+      connection.activeTab === sessionId ? tabs[Math.min(index, tabs.length - 1)].session.id : connection.activeTab;
+    setConnections((current) =>
+      current.map((candidate) => (candidate.id === connectionId ? { ...candidate, tabs, activeTab } : candidate)),
+    );
+    setFolders(({ [sessionId]: _, ...rest }) => rest);
+    void api.closeTab(sessionId).catch(() => {});
   }
 
   function connectFromSidebar(serverId: string) {
@@ -106,27 +234,34 @@ export function App() {
     forgetServerFolders(id);
   }
 
-  async function disconnect(sessionId: number) {
-    const remaining = connections.filter((connection) => connection.session.id !== sessionId);
+  async function disconnect(connectionId: number) {
+    const remaining = connections.filter((connection) => connection.id !== connectionId);
     setConnections(remaining);
-    if (sessionId === activeId) {
+    if (connectionId === activeId) {
       // Show the next open connection, or the server manager when this was the last one.
-      setActiveId(remaining[0]?.session.id ?? null);
+      setActiveId(remaining[0]?.id ?? null);
     }
     // Transfers on this connection are cancelled by the backend.
-    transfers.forget(sessionId);
-    await api.disconnect(sessionId).catch(() => {});
+    transfers.forget(connectionId);
+    await api.disconnect(connectionId).catch(() => {});
   }
 
   return (
     <div className="flex h-full gap-2.5 p-2.5">
       {!managerShown && sidebarOpen && (
         <Sidebar
-          connections={connections}
+          connections={connections.map(({ id, serverId, title, label, tabs }) => ({
+            id,
+            serverId,
+            title,
+            label,
+            tabs: tabs.length,
+          }))}
           activeId={activeId}
           servers={servers.servers}
           onActivate={setActiveId}
-          onDisconnect={(sessionId) => void disconnect(sessionId)}
+          onDisconnect={(connectionId) => void disconnect(connectionId)}
+          onNewTab={(connectionId) => void openTab(connectionId)}
           connectingId={pending?.shown === false ? pending.serverId : null}
           onConnectTo={connectFromSidebar}
           onEdit={edit}
@@ -138,23 +273,51 @@ export function App() {
       {/* Workspaces stay mounted while hidden, so switching back keeps folders and selection. Transfers and the
           activity log are the window's, below whichever workspace is shown. */}
       <main ref={mainRef} hidden={managerShown} className="flex min-w-0 flex-1 flex-col gap-2.5 [&[hidden]]:hidden">
-        {connections.map((connection) => (
-          <Workspace
-            key={connection.session.id}
-            session={connection.session}
-            serverId={connection.serverId}
-            title={connection.title}
-            active={!managerShown && connection.session.id === activeId}
-            sidebarOpen={sidebarOpen}
-            onShowSidebar={() => setSidebarOpen(true)}
-            activity={{ shown: showActivity, unseenProblem, onToggle: toggleActivity }}
-          />
-        ))}
+        {connections.flatMap((connection) => {
+          const tabBar = connection.tabs.length > 1 && (
+            <TabBar
+              server={connection.title}
+              tabs={connection.tabs.map(({ session }) => tabInfo(session, connection.title, folders[session.id]))}
+              activeId={connection.activeTab}
+              onSelect={(sessionId) => selectTab(connection.id, sessionId)}
+              onClose={(sessionId) => closeTab(connection.id, sessionId)}
+              onNew={() => void openTab(connection.id)}
+            />
+          );
+          return connection.tabs.map(({ session, start }) => (
+            <Workspace
+              key={session.id}
+              session={session}
+              serverId={connection.serverId}
+              title={connection.title}
+              active={!managerShown && connection.id === activeId && session.id === connection.activeTab}
+              sidebarOpen={sidebarOpen}
+              onShowSidebar={() => setSidebarOpen(true)}
+              activity={{ shown: showActivity, unseenProblem, onToggle: toggleActivity }}
+              start={start}
+              onFolders={(shown) => setFolders((current) => ({ ...current, [session.id]: shown }))}
+              tabBar={tabBar}
+              onOpenInNewTab={(start) => void openTab(connection.id, start)}
+            />
+          ));
+        })}
+        {tabError && (
+          <div role="alert" className="glass flex items-center gap-3 rounded-2xl px-4 py-2.5 text-[13px]">
+            <span className="flex-1 wrap-anywhere text-(--danger)">{tabError}</span>
+            <button
+              type="button"
+              onClick={() => setTabError(null)}
+              className="pill h-[26px] text-xs hover:bg-(--hover)"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         <BottomPanel
           containerRef={mainRef}
           transfers={transfers}
-          serverName={(sessionId) =>
-            connections.find((connection) => connection.session.id === sessionId)?.title ?? "Disconnected"
+          serverName={(connectionId) =>
+            connections.find((connection) => connection.id === connectionId)?.title ?? "Disconnected"
           }
           activity={showActivity ? activity.entries : null}
           onClearActivity={activity.clear}
@@ -196,6 +359,18 @@ export function App() {
         />
       )}
 
+      {closing && (
+        <DisconnectDialog
+          server={closing.title}
+          transfers={transfers.unfinished(closing.id)}
+          onDisconnect={() => {
+            setClosing(null);
+            void disconnect(closing.id);
+          }}
+          onCancel={() => setClosing(null)}
+        />
+      )}
+
       {sheet && !managerShown && (
         <ServerSheet
           key={sheet}
@@ -210,4 +385,11 @@ export function App() {
       )}
     </div>
   );
+}
+
+/** A tab is named after the server folder it shows, or after the server at its root. */
+function tabInfo(session: Session, server: string, folders: Folders | undefined): TabInfo {
+  const path = folders?.remote ?? session.home;
+  const crumbs = remoteCrumbs(path);
+  return { id: session.id, name: crumbs.length > 1 ? crumbs[crumbs.length - 1].name : server, path };
 }

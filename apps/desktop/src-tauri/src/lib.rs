@@ -2,6 +2,8 @@ mod activity;
 mod error;
 mod files;
 mod local;
+#[cfg(target_os = "macos")]
+mod menu;
 mod secrets;
 mod servers;
 mod sessions;
@@ -30,15 +32,13 @@ pub fn run() {
         });
     // Windows and Linux keep their windows without a menu bar and open the settings with Ctrl+, in the page.
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(settings::app_menu).on_menu_event(|app, event| {
-        if event.id() == settings::MENU_ID {
-            let _ = settings::open_settings_window(app);
-        }
-    });
+    let builder = builder.menu(menu::app_menu).on_menu_event(menu::on_menu_event);
     builder
         .invoke_handler(tauri::generate_handler![
             sessions::connect,
             sessions::disconnect,
+            sessions::open_tab,
+            sessions::close_tab,
             sessions::list_directory,
             local::list_local_directory,
             servers::list_servers,
