@@ -61,7 +61,10 @@ async fn download(
     };
 
     // Open the source first: a failure there must not truncate the local file.
-    let mut source_reader = backend.open_read(remote, offset).await?;
+    let source_reader = backend.open_read(remote, offset).await?;
+    // Stopping at the known size saves the round trip that would only report
+    // the end of the file, a large share of the time a small file takes.
+    let mut source_reader = source_reader.take(source.size.map_or(u64::MAX, |size| size.saturating_sub(offset)));
     let mut destination = if offset > 0 {
         OpenOptions::new().append(true).open(local).await
     } else {
@@ -84,27 +87,37 @@ async fn upload(
         return Err(Error::Unsupported("transferring directories"));
     }
     let total = source_metadata.len();
-    let existing = match backend.stat(remote).await {
-        Ok(metadata) if metadata.is_dir() => return Err(Error::AlreadyExists(remote.clone())),
-        // A size the server does not report cannot be resumed from.
-        Ok(metadata) => Some(metadata.size.unwrap_or(u64::MAX)),
-        Err(Error::NotFound(_)) => None,
+
+    // Most uploads create a new file, so try that first: looking at the
+    // destination only when something is there saves a round trip per file.
+    let (mut destination, offset) = match backend.open_write(remote, WriteMode::CreateNew).await {
+        Ok(destination) => (destination, 0),
+        Err(Error::AlreadyExists(_)) => {
+            let existing = match backend.stat(remote).await {
+                Ok(metadata) if metadata.is_dir() => return Err(Error::AlreadyExists(remote.clone())),
+                // A size the server does not report cannot be resumed from.
+                Ok(metadata) => Some(metadata.size.unwrap_or(u64::MAX)),
+                // A dangling symlink: writing creates its target, as before.
+                Err(Error::NotFound(_)) => None,
+                Err(error) => return Err(error),
+            };
+            let resume = backend.capabilities().resume_upload;
+            let Some(offset) = start_offset(existing, Some(total), on_conflict, resume) else {
+                return Ok(Outcome::Skipped);
+            };
+            let mode = if offset > 0 {
+                source
+                    .seek(SeekFrom::Start(offset))
+                    .await
+                    .map_err(|error| local_error(local, error))?;
+                WriteMode::Append
+            } else {
+                WriteMode::Overwrite
+            };
+            (backend.open_write(remote, mode).await?, offset)
+        }
         Err(error) => return Err(error),
     };
-    let Some(offset) = start_offset(existing, Some(total), on_conflict, backend.capabilities().resume_upload) else {
-        return Ok(Outcome::Skipped);
-    };
-
-    let mode = if offset > 0 {
-        source
-            .seek(SeekFrom::Start(offset))
-            .await
-            .map_err(|error| local_error(local, error))?;
-        WriteMode::Append
-    } else {
-        WriteMode::Overwrite
-    };
-    let mut destination = backend.open_write(remote, mode).await?;
     copy(&mut source, &mut destination, offset, Some(total), progress).await
 }
 

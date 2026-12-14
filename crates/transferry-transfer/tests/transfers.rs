@@ -260,6 +260,45 @@ async fn limits_the_bandwidth_of_each_direction() {
 }
 
 #[tokio::test]
+async fn uploads_replace_existing_files_but_never_directories() {
+    let dir = local_dir("upload-overwrite");
+    let backend = MemoryBackend::new();
+    backend.put("/file.txt", "an older, longer file");
+    backend.create_dir(&remote("/folder")).await.unwrap();
+    std::fs::write(dir.join("file.txt"), "new").unwrap();
+
+    let (transfers, mut events) = Transfers::new(Arc::new(backend.clone()), 1);
+    let id = transfers.enqueue(
+        Transfer::Upload {
+            local: dir.join("file.txt"),
+            remote: remote("/file.txt"),
+        },
+        OnConflict::Overwrite,
+    );
+    let (offset, event) = outcome(&mut events, id).await;
+    assert_eq!(offset, Some(0));
+    assert!(
+        matches!(event, TransferEvent::Finished { transferred: 3, .. }),
+        "{event:?}"
+    );
+    assert_eq!(backend.get("/file.txt").as_deref(), Some(&b"new"[..]));
+
+    let id = transfers.enqueue(
+        Transfer::Upload {
+            local: dir.join("file.txt"),
+            remote: remote("/folder"),
+        },
+        OnConflict::Overwrite,
+    );
+    let (_, event) = outcome(&mut events, id).await;
+    assert!(
+        matches!(&event, TransferEvent::Failed { error: Error::AlreadyExists(path), .. } if path.as_str() == "/folder"),
+        "{event:?}"
+    );
+    assert!(backend.stat(&remote("/folder")).await.unwrap().is_dir());
+}
+
+#[tokio::test]
 async fn a_missing_source_fails_without_touching_the_destination() {
     let dir = local_dir("missing");
     let (transfers, mut events) = Transfers::new(Arc::new(MemoryBackend::new()), 1);

@@ -6,7 +6,7 @@ use russh::MethodSet;
 use russh::client::{self, AuthResult};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::{HashAlg, PrivateKeyWithHashAlg};
-use russh_sftp::client::SftpSession;
+use russh_sftp::client::{self as sftp, SftpSession};
 use transferry_core::{Error, Result};
 
 use crate::host_key::HostKeyVerifier;
@@ -68,6 +68,7 @@ impl SftpBackend {
         let ssh_config = Arc::new(client::Config {
             inactivity_timeout: None,
             keepalive_interval: config.keepalive,
+            window_size: WINDOW_SIZE,
             ..Default::default()
         });
         let verifier = HostKeyVerifier {
@@ -86,11 +87,28 @@ impl SftpBackend {
             .request_subsystem(true, "sftp")
             .await
             .map_err(connection_error)?;
-        let sftp = SftpSession::new(channel.into_stream())
+        let sftp = SftpSession::new_with_config(channel.into_stream(), sftp_config())
             .await
             .map_err(|error| Error::Protocol(error.to_string()))?;
 
         Ok(Self::new(handle, sftp))
+    }
+}
+
+/// How much the server may send before we acknowledge it. Downloads cannot go
+/// faster than this per round trip: the default 2 MiB caps a 50 ms connection
+/// at about 20 MB/s. Larger windows made OpenSSH servers slower on fast LANs
+/// in our measurements, so this stays at 8 MiB.
+const WINDOW_SIZE: u32 = 8 * 1024 * 1024;
+
+/// Requests kept in flight per open file. 64 reads of up to 255 KiB fill the
+/// window above; 64 writes of 32 KiB match the 2 MiB window OpenSSH servers
+/// grant for uploads, like the `sftp` command line tool does.
+fn sftp_config() -> sftp::Config {
+    sftp::Config {
+        max_concurrent_reads: 64,
+        max_concurrent_writes: 64,
+        ..Default::default()
     }
 }
 
