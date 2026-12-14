@@ -135,6 +135,10 @@ export type TransferUpdate = { sessionId: number; id: number } & (
   | { type: "skipped" }
   | { type: "failed"; error: CommandError }
   | { type: "cancelled" }
+  /** `transferred` is what reached the destination, `null` when it was still waiting. */
+  | { type: "paused"; transferred: number | null }
+  /** Waiting for its turn again. */
+  | { type: "resumed" }
 );
 
 /** How far a running deletion on the server got, sent a few times a second. */
@@ -231,10 +235,16 @@ export const api = {
     localDir: string | null,
     onConflict: Conflict,
   ) => invoke<void>("download", { sessionId, remoteFiles, localDir, onConflict }),
-  resumeTransfer: (
+  /** Queues a failed or cancelled transfer again, continuing where it stopped. */
+  retryTransfer: (
     sessionId: number,
     transfer: { direction: Direction; local: string; remote: string; size: number | null },
-  ) => invoke<void>("resume_transfer", { sessionId, transfer }),
+  ) => invoke<void>("retry_transfer", { sessionId, transfer }),
+  /** A running transfer stops after its current chunk and keeps what it moved. */
+  pauseTransfer: (sessionId: number, id: number) => invoke<void>("pause_transfer", { sessionId, id }),
+  resumeTransfer: (sessionId: number, id: number) => invoke<void>("resume_transfer", { sessionId, id }),
+  pauseAllTransfers: (sessionId: number) => invoke<void>("pause_all_transfers", { sessionId }),
+  resumeAllTransfers: (sessionId: number) => invoke<void>("resume_all_transfers", { sessionId }),
   cancelTransfer: (sessionId: number, id: number) => invoke<void>("cancel_transfer", { sessionId, id }),
   cancelAllTransfers: (sessionId: number) => invoke<void>("cancel_all_transfers", { sessionId }),
   /** Updates arrive in batches, in order, at most every 100 ms per connection. */

@@ -535,6 +535,8 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
               onCancel={transfers.cancel}
               onResume={transfers.resume}
               onCancelAll={transfers.cancelAll}
+              onPauseAll={transfers.pauseAll}
+              onResumeAll={transfers.resumeAll}
               onClearFinished={transfers.clearFinished}
             />
             {showActivity && (

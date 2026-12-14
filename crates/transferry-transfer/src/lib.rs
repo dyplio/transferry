@@ -2,13 +2,13 @@
 //!
 //! [`Transfers`] is a queue per connection: transfers start in the order they
 //! were added, at most `concurrency` at a time, and report their progress as
-//! [`TransferEvent`]s. Interrupted transfers can be resumed. [`Limits`] cap
-//! their bandwidth.
+//! [`TransferEvent`]s. Transfers can be paused and resumed, interrupted ones
+//! continue where they stopped. [`Limits`] cap their bandwidth.
 
 mod job;
 mod rate;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -76,6 +76,17 @@ pub enum TransferEvent {
     Cancelled {
         id: TransferId,
     },
+    /// Stopped by [`Transfers::pause`] until [`Transfers::resume`]. A running
+    /// transfer reports the bytes at its destination, a waiting one `None`.
+    Paused {
+        id: TransferId,
+        transferred: Option<u64>,
+    },
+    /// A paused transfer waits for its turn again, back at its old place in
+    /// the queue. It sends `Started` once it runs.
+    Resumed {
+        id: TransferId,
+    },
 }
 
 impl TransferEvent {
@@ -87,13 +98,22 @@ impl TransferEvent {
             | Self::Finished { id, .. }
             | Self::Skipped { id }
             | Self::Failed { id, .. }
-            | Self::Cancelled { id } => *id,
+            | Self::Cancelled { id }
+            | Self::Paused { id, .. }
+            | Self::Resumed { id } => *id,
         }
     }
 
     /// Whether this is the last event of its transfer.
     pub fn is_final(&self) -> bool {
-        !matches!(self, Self::Queued { .. } | Self::Started { .. } | Self::Progress { .. })
+        !matches!(
+            self,
+            Self::Queued { .. }
+                | Self::Started { .. }
+                | Self::Progress { .. }
+                | Self::Paused { .. }
+                | Self::Resumed { .. }
+        )
     }
 }
 
@@ -121,9 +141,18 @@ struct Shared {
 }
 
 struct Queue {
+    /// In the order of their ids, which is the order they were added in.
     waiting: VecDeque<Job>,
-    running: HashMap<TransferId, CancellationToken>,
+    running: HashMap<TransferId, Control>,
+    paused: BTreeMap<TransferId, Job>,
     idle_workers: usize,
+}
+
+/// How to stop a running transfer.
+#[derive(Clone)]
+struct Control {
+    cancel: CancellationToken,
+    pause: CancellationToken,
 }
 
 pub(crate) struct Job {
@@ -154,6 +183,7 @@ impl Transfers {
             queue: Mutex::new(Queue {
                 waiting: VecDeque::new(),
                 running: HashMap::new(),
+                paused: BTreeMap::new(),
                 idle_workers: concurrency.max(1),
             }),
         });
@@ -180,36 +210,84 @@ impl Transfers {
             transfer,
             on_conflict,
         });
-        if queue.idle_workers > 0 {
-            queue.idle_workers -= 1;
-            tokio::spawn(work(self.shared.clone()));
-        }
+        self.shared.start_workers(&mut queue);
         id
     }
 
-    /// Cancels a waiting or running transfer. A partially written destination
-    /// is kept, so the transfer can be resumed later.
+    /// Pauses a waiting or running transfer. A running one stops after the
+    /// chunk it is moving and closes its destination, which then holds a
+    /// clean start of the source to resume from. Its slot goes to the next
+    /// waiting transfer.
+    pub fn pause(&self, id: TransferId) {
+        let mut queue = self.shared.lock();
+        if let Some(position) = queue.waiting.iter().position(|job| job.id == id) {
+            let job = queue.waiting.remove(position).expect("position is in the queue");
+            self.shared.park(&mut queue, job, None);
+        } else if let Some(control) = queue.running.get(&id) {
+            control.pause.cancel();
+        }
+    }
+
+    /// Pauses every waiting and running transfer. Transfers added afterwards
+    /// start as usual.
+    pub fn pause_all(&self) {
+        let mut queue = self.shared.lock();
+        // Parked before the running ones stop, so none of them can start in the freed slots.
+        let waiting: Vec<Job> = queue.waiting.drain(..).collect();
+        for job in waiting {
+            self.shared.park(&mut queue, job, None);
+        }
+        for control in queue.running.values() {
+            control.pause.cancel();
+        }
+    }
+
+    /// Puts a paused transfer back at its place in the queue. It continues
+    /// where it stopped.
+    pub fn resume(&self, id: TransferId) {
+        let mut queue = self.shared.lock();
+        if let Some(job) = queue.paused.remove(&id) {
+            self.shared.unpark(&mut queue, job);
+            self.shared.start_workers(&mut queue);
+        }
+    }
+
+    pub fn resume_all(&self) {
+        let mut queue = self.shared.lock();
+        let paused = std::mem::take(&mut queue.paused);
+        for job in paused.into_values() {
+            self.shared.unpark(&mut queue, job);
+        }
+        self.shared.start_workers(&mut queue);
+    }
+
+    /// Cancels a waiting, running or paused transfer. A partially written
+    /// destination is kept, so the transfer can be resumed later.
     pub fn cancel(&self, id: TransferId) {
         let mut queue = self.shared.lock();
         if let Some(position) = queue.waiting.iter().position(|job| job.id == id) {
             queue.waiting.remove(position);
-            drop(queue);
-            self.shared.emit(TransferEvent::Cancelled { id });
-        } else if let Some(token) = queue.running.get(&id) {
-            token.cancel();
-        }
-    }
-
-    /// Cancels every waiting and running transfer, e.g. before disconnecting.
-    pub fn cancel_all(&self) {
-        let mut queue = self.shared.lock();
-        let waiting: Vec<Job> = queue.waiting.drain(..).collect();
-        for token in queue.running.values() {
-            token.cancel();
+        } else if queue.paused.remove(&id).is_none() {
+            if let Some(control) = queue.running.get(&id) {
+                control.cancel.cancel();
+            }
+            return;
         }
         drop(queue);
-        for job in waiting {
-            self.shared.emit(TransferEvent::Cancelled { id: job.id });
+        self.shared.emit(TransferEvent::Cancelled { id });
+    }
+
+    /// Cancels every waiting, running and paused transfer, e.g. before disconnecting.
+    pub fn cancel_all(&self) {
+        let mut queue = self.shared.lock();
+        let mut stopped: Vec<TransferId> = queue.waiting.drain(..).map(|job| job.id).collect();
+        stopped.extend(std::mem::take(&mut queue.paused).into_keys());
+        for control in queue.running.values() {
+            control.cancel.cancel();
+        }
+        drop(queue);
+        for id in stopped {
+            self.shared.emit(TransferEvent::Cancelled { id });
         }
     }
 }
@@ -224,32 +302,70 @@ impl Shared {
         let _ = self.events.send(event);
     }
 
+    /// Starts a worker for each waiting job, as far as the concurrency allows.
+    /// One that finds the queue empty by then retires again.
+    fn start_workers(self: &Arc<Self>, queue: &mut Queue) {
+        let count = queue.idle_workers.min(queue.waiting.len());
+        queue.idle_workers -= count;
+        for _ in 0..count {
+            tokio::spawn(work(self.clone()));
+        }
+    }
+
+    /// Keeps a job to be resumed. Emitted under the lock, so `Resumed` cannot come first.
+    fn park(&self, queue: &mut Queue, job: Job, transferred: Option<u64>) {
+        self.emit(TransferEvent::Paused {
+            id: job.id,
+            transferred,
+        });
+        queue.paused.insert(job.id, job);
+    }
+
+    fn unpark(&self, queue: &mut Queue, job: Job) {
+        self.emit(TransferEvent::Resumed { id: job.id });
+        let position = queue.waiting.partition_point(|waiting| waiting.id < job.id);
+        queue.waiting.insert(position, job);
+    }
+
     /// Takes the next waiting job, or retires the calling worker if there is none.
-    fn next_job(&self) -> Option<(Job, CancellationToken)> {
+    fn next_job(&self) -> Option<(Job, Control)> {
         let mut queue = self.lock();
         let Some(job) = queue.waiting.pop_front() else {
             queue.idle_workers += 1;
             return None;
         };
-        let token = CancellationToken::new();
-        queue.running.insert(job.id, token.clone());
-        Some((job, token))
+        let control = Control {
+            cancel: CancellationToken::new(),
+            pause: CancellationToken::new(),
+        };
+        queue.running.insert(job.id, control.clone());
+        Some((job, control))
     }
 }
 
 async fn work(shared: Arc<Shared>) {
-    while let Some((job, cancelled)) = shared.next_job() {
+    while let Some((mut job, control)) = shared.next_job() {
         let id = job.id;
-        let event = tokio::select! {
+        let outcome = tokio::select! {
             biased;
-            () = cancelled.cancelled() => TransferEvent::Cancelled { id },
-            result = job::run(shared.backend.as_ref(), &job, &shared.limits, |event| shared.emit(event)) => match result {
-                Ok(job::Outcome::Finished { transferred }) => TransferEvent::Finished { id, transferred },
-                Ok(job::Outcome::Skipped) => TransferEvent::Skipped { id },
-                Err(error) => TransferEvent::Failed { id, error },
-            },
+            () = control.cancel.cancelled() => None,
+            result = job::run(shared.backend.as_ref(), &job, &shared.limits, &control.pause, |event| shared.emit(event)) => Some(result),
         };
-        shared.lock().running.remove(&id);
+        let mut queue = shared.lock();
+        queue.running.remove(&id);
+        let event = match outcome {
+            None => TransferEvent::Cancelled { id },
+            Some(Ok(job::Outcome::Finished { transferred })) => TransferEvent::Finished { id, transferred },
+            Some(Ok(job::Outcome::Skipped)) => TransferEvent::Skipped { id },
+            Some(Ok(job::Outcome::Paused { transferred })) => {
+                // What is at the destination now came from this transfer, whatever was there before.
+                job.on_conflict = OnConflict::Resume;
+                shared.park(&mut queue, job, Some(transferred));
+                continue;
+            }
+            Some(Err(error)) => TransferEvent::Failed { id, error },
+        };
+        drop(queue);
         shared.emit(event);
     }
 }

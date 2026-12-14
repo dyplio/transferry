@@ -3,6 +3,7 @@ import type { TransferItem, TransferStatus } from "../hooks/useTransfers";
 import { useVirtualRows } from "../hooks/useVirtualRows";
 import { formatDuration, formatSize } from "../lib/format";
 import { estimate } from "../lib/throughput";
+import { CloseIcon } from "./Icons";
 
 interface Props {
   className?: string;
@@ -13,8 +14,13 @@ interface Props {
   onCancel: (item: TransferItem) => void;
   onResume: (item: TransferItem) => void;
   onCancelAll: () => void;
+  onPauseAll: () => void;
+  onResumeAll: () => void;
   onClearFinished: () => void;
 }
+
+/** Props only the header uses. */
+type HeaderProps = "className" | "speed" | "onCancelAll" | "onPauseAll" | "onResumeAll" | "onClearFinished";
 
 const ROW_HEIGHT = 38;
 
@@ -26,6 +32,8 @@ export function TransferList({
   onCancel,
   onResume,
   onCancelAll,
+  onPauseAll,
+  onResumeAll,
   onClearFinished,
 }: Props) {
   const counts: Partial<Record<TransferStatus, number>> = {};
@@ -40,7 +48,8 @@ export function TransferList({
     .filter((status) => counts[status])
     .map((status) => `${counts[status]} ${status}`)
     .join(" · ");
-  const unfinished = (counts.active ?? 0) + (counts.queued ?? 0);
+  const moving = (counts.active ?? 0) + (counts.queued ?? 0);
+  const unfinished = moving + (counts.paused ?? 0);
   const hasFinished = unfinished < items.length;
 
   return (
@@ -55,11 +64,31 @@ export function TransferList({
         <span className="text-xs text-(--muted)">{summary || "All done"}</span>
         {unfinished > 0 && <Estimate items={items} speed={speed} />}
         <span className="flex-1" />
+        {moving > 1 ? (
+          <button
+            type="button"
+            onClick={onPauseAll}
+            title="Pause every waiting and running transfer"
+            className="pill h-[26px] text-xs text-(--accent) hover:bg-(--hover)"
+          >
+            Pause all
+          </button>
+        ) : (
+          (counts.paused ?? 0) > 1 && (
+            <button
+              type="button"
+              onClick={onResumeAll}
+              className="pill h-[26px] text-xs text-(--accent) hover:bg-(--hover)"
+            >
+              Resume all
+            </button>
+          )
+        )}
         {unfinished > 1 && (
           <button
             type="button"
             onClick={onCancelAll}
-            title="Stop every waiting and running transfer"
+            title="Stop every waiting, running and paused transfer"
             className="pill h-[26px] text-xs text-(--danger) hover:bg-(--hover)"
           >
             Cancel all
@@ -114,12 +143,7 @@ function Estimate({ items, speed }: Pick<Props, "items" | "speed">) {
 }
 
 /** Renders only the rows in view: a download of a large folder lists tens of thousands of files. */
-function Rows({
-  items,
-  onPause,
-  onCancel,
-  onResume,
-}: Omit<Props, "className" | "speed" | "onCancelAll" | "onClearFinished">) {
+function Rows({ items, onPause, onCancel, onResume }: Omit<Props, HeaderProps>) {
   const list = useRef<HTMLUListElement>(null);
   const rows = useVirtualRows(list, items.length, ROW_HEIGHT);
 
@@ -139,25 +163,23 @@ function TransferRow({
   onPause,
   onCancel,
   onResume,
-}: Omit<Props, "className" | "items" | "speed" | "onCancelAll" | "onClearFinished"> & { item: TransferItem }) {
+}: Omit<Props, HeaderProps | "items"> & { item: TransferItem }) {
   const tone =
     item.status === "failed" ? "text-(--danger)" : item.status === "done" ? "text-(--success)" : "text-(--accent)";
   const barTone =
     item.status === "failed" ? "bg-(--danger)" : item.status === "done" ? "bg-(--success)" : "bg-(--accent)";
   const percent = item.status === "done" ? 100 : item.total ? Math.min(100, (item.transferred / item.total) * 100) : 0;
   const action =
-    item.status === "active"
+    item.status === "active" || item.status === "queued"
       ? { label: "Pause", run: onPause }
-      : item.status === "queued"
-        ? { label: "Cancel", run: onCancel }
-        : item.status === "paused" || item.status === "cancelled"
-          ? { label: "Resume", run: onResume }
-          : item.status === "failed"
-            ? { label: "Retry", run: onResume }
-            : null;
+      : item.status === "paused" || item.status === "cancelled"
+        ? { label: "Resume", run: onResume }
+        : item.status === "failed"
+          ? { label: "Retry", run: onResume }
+          : null;
 
   return (
-    <li className="grid h-[38px] grid-cols-[22px_minmax(0,240px)_minmax(0,1fr)_76px] items-center gap-3 text-xs">
+    <li className="grid h-[38px] grid-cols-[22px_minmax(0,240px)_minmax(0,1fr)_76px_22px] items-center gap-3 text-xs">
       <span
         role="img"
         aria-label={item.direction === "upload" ? "Upload" : "Download"}
@@ -190,6 +212,19 @@ function TransferRow({
       ) : (
         <span />
       )}
+      {item.status === "active" || item.status === "queued" || item.status === "paused" ? (
+        <button
+          type="button"
+          onClick={() => onCancel(item)}
+          title="Cancel"
+          aria-label={`Cancel ${item.name}`}
+          className="grid size-[22px] place-items-center rounded-full text-(--muted) hover:bg-(--hover) hover:text-(--danger)"
+        >
+          <CloseIcon size={12} />
+        </button>
+      ) : (
+        <span />
+      )}
     </li>
   );
 }
@@ -211,7 +246,7 @@ function describe(item: TransferItem): string {
     case "skipped":
       return "Skipped, it already exists";
     case "paused":
-      return `Paused at ${progress}`;
+      return item.transferred > 0 ? `Paused at ${progress}` : "Paused";
     case "cancelled":
       return "Cancelled";
     case "failed":

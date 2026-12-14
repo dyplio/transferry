@@ -143,9 +143,9 @@ pub async fn download(
     Ok(())
 }
 
-/// Queues a paused or failed transfer again, continuing where it stopped.
+/// Queues a failed or cancelled transfer again, continuing where it stopped.
 #[tauri::command]
-pub async fn resume_transfer(
+pub async fn retry_transfer(
     session_id: SessionId,
     transfer: TransferRequest,
     sessions: State<'_, Sessions>,
@@ -169,6 +169,39 @@ pub async fn resume_transfer(
     Ok(())
 }
 
+/// Stops a waiting or running transfer until it is resumed. A running one stops after its current chunk.
+#[tauri::command]
+pub async fn pause_transfer(
+    session_id: SessionId,
+    id: TransferId,
+    sessions: State<'_, Sessions>,
+) -> Result<(), CommandError> {
+    sessions.get(session_id).await?.transfers.pause(id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn resume_transfer(
+    session_id: SessionId,
+    id: TransferId,
+    sessions: State<'_, Sessions>,
+) -> Result<(), CommandError> {
+    sessions.get(session_id).await?.transfers.resume(id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn pause_all_transfers(session_id: SessionId, sessions: State<'_, Sessions>) -> Result<(), CommandError> {
+    sessions.get(session_id).await?.transfers.pause_all();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn resume_all_transfers(session_id: SessionId, sessions: State<'_, Sessions>) -> Result<(), CommandError> {
+    sessions.get(session_id).await?.transfers.resume_all();
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn cancel_transfer(
     session_id: SessionId,
@@ -179,7 +212,7 @@ pub async fn cancel_transfer(
     Ok(())
 }
 
-/// Stops every waiting and running transfer of the connection. Partial files stay, so each can be resumed.
+/// Stops every waiting, running and paused transfer of the connection. Partial files stay, so each can be resumed.
 #[tauri::command]
 pub async fn cancel_all_transfers(session_id: SessionId, sessions: State<'_, Sessions>) -> Result<(), CommandError> {
     sessions.get(session_id).await?.transfers.cancel_all();
@@ -241,6 +274,8 @@ struct Running {
     direction: Direction,
     name: String,
     started: Option<Instant>,
+    /// Time spent moving data before the last pause; the pauses themselves do not count.
+    before_pause: Duration,
 }
 
 fn activity(running: &mut HashMap<TransferId, Running>, update: &TransferUpdate) -> Option<Event> {
@@ -251,24 +286,35 @@ fn activity(running: &mut HashMap<TransferId, Running>, update: &TransferUpdate)
                 direction: *direction,
                 name: name.clone(),
                 started: None,
+                before_pause: Duration::ZERO,
             },
         );
         return None;
     }
-    if let Change::Started { .. } = update.change {
-        if let Some(transfer) = running.get_mut(&update.id) {
-            transfer.started = Some(Instant::now());
+    match update.change {
+        Change::Started { .. } => {
+            if let Some(transfer) = running.get_mut(&update.id) {
+                transfer.started = Some(Instant::now());
+            }
+            return None;
         }
-        return None;
-    }
-    if let Change::Progress { .. } = update.change {
-        return None;
+        Change::Paused { .. } => {
+            if let Some(transfer) = running.get_mut(&update.id)
+                && let Some(started) = transfer.started.take()
+            {
+                transfer.before_pause += started.elapsed();
+            }
+            return None;
+        }
+        Change::Progress { .. } | Change::Resumed => return None,
+        _ => {}
     }
 
     let Running {
         direction,
         name,
         started,
+        before_pause,
     } = running.remove(&update.id)?;
     let noun = match direction {
         Direction::Upload => "upload",
@@ -281,8 +327,9 @@ fn activity(running: &mut HashMap<TransferId, Running>, update: &TransferUpdate)
                 Direction::Download => "Downloaded",
             };
             let mut event = Event::new(Level::Success, format!("{verb} {name}")).bytes(*transferred);
-            if let Some(started) = started {
-                event = event.detail(format!("in {}", took(started.elapsed())));
+            let active = before_pause + started.map_or(Duration::ZERO, |started| started.elapsed());
+            if !active.is_zero() {
+                event = event.detail(format!("in {}", took(active)));
             }
             event
         }
@@ -291,7 +338,11 @@ fn activity(running: &mut HashMap<TransferId, Running>, update: &TransferUpdate)
             Event::new(Level::Error, format!("The {noun} of {name} failed")).detail(error.message())
         }
         Change::Cancelled => Event::new(Level::Info, format!("Stopped the {noun} of {name}")),
-        Change::Queued { .. } | Change::Started { .. } | Change::Progress { .. } => unreachable!("handled above"),
+        Change::Queued { .. }
+        | Change::Started { .. }
+        | Change::Progress { .. }
+        | Change::Paused { .. }
+        | Change::Resumed => unreachable!("handled above"),
     })
 }
 
@@ -330,6 +381,10 @@ enum Change {
         error: CommandError,
     },
     Cancelled,
+    Paused {
+        transferred: Option<u64>,
+    },
+    Resumed,
 }
 
 impl TransferUpdate {
@@ -358,6 +413,8 @@ impl TransferUpdate {
             TransferEvent::Skipped { .. } => Change::Skipped,
             TransferEvent::Failed { error, .. } => Change::Failed { error: error.into() },
             TransferEvent::Cancelled { .. } => Change::Cancelled,
+            TransferEvent::Paused { transferred, .. } => Change::Paused { transferred },
+            TransferEvent::Resumed { .. } => Change::Resumed,
         };
         Self { session_id, id, change }
     }

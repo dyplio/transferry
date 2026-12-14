@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use tokio::fs::{self, File, OpenOptions};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use tokio_util::sync::CancellationToken;
 use transferry_core::{Backend, Error, RemotePath, Result, WriteMode};
 
 use crate::{Job, Limits, OnConflict, RateLimit, Transfer, TransferEvent, TransferId};
@@ -12,23 +13,30 @@ const CHUNK_SIZE: usize = 256 * 1024;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 pub(crate) enum Outcome {
-    Finished { transferred: u64 },
+    Finished {
+        transferred: u64,
+    },
     Skipped,
+    /// The destination holds the first `transferred` bytes of the source.
+    Paused {
+        transferred: u64,
+    },
 }
 
 pub(crate) async fn run(
     backend: &dyn Backend,
     job: &Job,
     limits: &Limits,
+    pause: &CancellationToken,
     emit: impl Fn(TransferEvent),
 ) -> Result<Outcome> {
     match &job.transfer {
         Transfer::Download { remote, local } => {
-            let progress = Progress::new(job.id, &limits.download, emit);
+            let progress = Progress::new(job.id, &limits.download, pause, emit);
             download(backend, remote, local, job.on_conflict, progress).await
         }
         Transfer::Upload { local, remote } => {
-            let progress = Progress::new(job.id, &limits.upload, emit);
+            let progress = Progress::new(job.id, &limits.upload, pause, emit);
             upload(backend, local, remote, job.on_conflict, progress).await
         }
     }
@@ -151,33 +159,50 @@ where
     let mut buffer = vec![0; CHUNK_SIZE];
     let mut transferred = offset;
     let mut last_report = Instant::now();
-    loop {
+    let paused = loop {
         let chunk = progress.limit.chunk_size(CHUNK_SIZE);
-        let read = reader.read(&mut buffer[..chunk]).await?;
+        // Pausing only between writes keeps the destination a clean start of the source.
+        let read = tokio::select! {
+            biased;
+            () = progress.pause.cancelled() => break true,
+            read = reader.read(&mut buffer[..chunk]) => read?,
+        };
         if read == 0 {
-            break;
+            break false;
         }
         writer.write_all(&buffer[..read]).await?;
-        progress.limit.take(read).await;
         transferred += read as u64;
+        tokio::select! {
+            biased;
+            // The next round stops before reading.
+            () = progress.pause.cancelled() => {}
+            () = progress.limit.take(read) => {}
+        }
         if last_report.elapsed() >= PROGRESS_INTERVAL {
             progress.advanced(transferred, total);
             last_report = Instant::now();
         }
-    }
+    };
+    // Also when pausing: resuming starts from the size of the destination, so
+    // writes still in flight have to land first.
     writer.shutdown().await?;
-    Ok(Outcome::Finished { transferred })
+    Ok(if paused {
+        Outcome::Paused { transferred }
+    } else {
+        Outcome::Finished { transferred }
+    })
 }
 
 struct Progress<'a, F> {
     id: TransferId,
     limit: &'a RateLimit,
+    pause: &'a CancellationToken,
     emit: F,
 }
 
 impl<'a, F: Fn(TransferEvent)> Progress<'a, F> {
-    fn new(id: TransferId, limit: &'a RateLimit, emit: F) -> Self {
-        Self { id, limit, emit }
+    fn new(id: TransferId, limit: &'a RateLimit, pause: &'a CancellationToken, emit: F) -> Self {
+        Self { id, limit, pause, emit }
     }
 
     fn started(&self, offset: u64, total: Option<u64>) {
