@@ -37,6 +37,15 @@ pub struct TransferRequest {
     direction: Direction,
     local: PathBuf,
     remote: String,
+    /// What the list showed before, so the queue's remaining time stays known.
+    size: Option<u64>,
+}
+
+/// A file to download, with the size its listing showed.
+#[derive(Deserialize)]
+pub struct RemoteFile {
+    path: String,
+    size: Option<u64>,
 }
 
 #[tauri::command]
@@ -69,11 +78,16 @@ pub async fn upload(
                 .and_then(|name| name.to_str())
                 .ok_or_else(|| CommandError::other(format!("{} has no usable file name", local.display())))?;
             let remote = remote_dir.join(name)?;
-            Ok(Transfer::Upload { local, remote })
+            // Only for the estimate: a folder or an unreadable file fails when its turn comes.
+            let size = std::fs::metadata(&local)
+                .ok()
+                .filter(|metadata| metadata.is_file())
+                .map(|metadata| metadata.len());
+            Ok((Transfer::Upload { local, remote }, size))
         })
         .collect::<Result<Vec<_>, CommandError>>()?;
-    for upload in uploads {
-        session.transfers.enqueue(upload, on_conflict);
+    for (upload, size) in uploads {
+        session.transfers.enqueue(upload, on_conflict, size);
     }
     Ok(())
 }
@@ -82,7 +96,7 @@ pub async fn upload(
 #[tauri::command]
 pub async fn download(
     session_id: SessionId,
-    remote_paths: Vec<String>,
+    remote_files: Vec<RemoteFile>,
     local_dir: Option<PathBuf>,
     on_conflict: Conflict,
     app: AppHandle,
@@ -104,10 +118,10 @@ pub async fn download(
     };
     let session = sessions.get(session_id).await?;
 
-    let downloads = remote_paths
-        .iter()
-        .map(|path| {
-            let remote = RemotePath::parse(path)?;
+    let downloads = remote_files
+        .into_iter()
+        .map(|RemoteFile { path, size }| {
+            let remote = RemotePath::parse(&path)?;
             let name = remote
                 .file_name()
                 .ok_or_else(|| CommandError::other("the root directory cannot be downloaded"))?;
@@ -115,7 +129,7 @@ pub async fn download(
             if matches!(on_conflict, Conflict::KeepBoth) {
                 local = free_path(local);
             }
-            Ok(Transfer::Download { remote, local })
+            Ok((Transfer::Download { remote, local }, size))
         })
         .collect::<Result<Vec<_>, CommandError>>()?;
     let on_conflict = match on_conflict {
@@ -123,8 +137,8 @@ pub async fn download(
         Conflict::Skip => OnConflict::Skip,
         Conflict::Resume => OnConflict::Resume,
     };
-    for download in downloads {
-        session.transfers.enqueue(download, on_conflict);
+    for (download, size) in downloads {
+        session.transfers.enqueue(download, on_conflict, size);
     }
     Ok(())
 }
@@ -136,9 +150,14 @@ pub async fn retry_transfer(
     transfer: TransferRequest,
     sessions: State<'_, Sessions>,
 ) -> Result<(), CommandError> {
-    let remote = RemotePath::parse(&transfer.remote)?;
-    let local = transfer.local;
-    let transfer = match transfer.direction {
+    let TransferRequest {
+        direction,
+        local,
+        remote,
+        size,
+    } = transfer;
+    let remote = RemotePath::parse(&remote)?;
+    let transfer = match direction {
         Direction::Upload => Transfer::Upload { local, remote },
         Direction::Download => Transfer::Download { remote, local },
     };
@@ -146,7 +165,7 @@ pub async fn retry_transfer(
         .get(session_id)
         .await?
         .transfers
-        .enqueue(transfer, OnConflict::Resume);
+        .enqueue(transfer, OnConflict::Resume, size);
     Ok(())
 }
 
@@ -344,6 +363,7 @@ enum Change {
         name: String,
         local: String,
         remote: RemotePath,
+        size: Option<u64>,
     },
     Started {
         offset: u64,
@@ -371,18 +391,20 @@ impl TransferUpdate {
     fn new(session_id: SessionId, event: TransferEvent) -> Self {
         let id = event.id();
         let change = match event {
-            TransferEvent::Queued { transfer, .. } => match transfer {
+            TransferEvent::Queued { transfer, size, .. } => match transfer {
                 Transfer::Upload { local, remote } => Change::Queued {
                     direction: Direction::Upload,
                     name: remote.file_name().unwrap_or_default().to_owned(),
                     local: local.to_string_lossy().into_owned(),
                     remote,
+                    size,
                 },
                 Transfer::Download { remote, local } => Change::Queued {
                     direction: Direction::Download,
                     name: local.file_name().unwrap_or_default().to_string_lossy().into_owned(),
                     local: local.to_string_lossy().into_owned(),
                     remote,
+                    size,
                 },
             },
             TransferEvent::Started { offset, total, .. } => Change::Started { offset, total },

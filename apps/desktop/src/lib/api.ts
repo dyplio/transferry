@@ -128,7 +128,7 @@ export type Conflict = "overwrite" | "skip" | "resume" | "keepBoth";
 export type Direction = "upload" | "download";
 
 export type TransferUpdate = { sessionId: number; id: number } & (
-  | { type: "queued"; direction: Direction; name: string; local: string; remote: string }
+  | { type: "queued"; direction: Direction; name: string; local: string; remote: string; size: number | null }
   | { type: "started"; offset: number; total: number | null }
   | { type: "progress"; transferred: number; total: number | null }
   | { type: "finished"; transferred: number }
@@ -228,11 +228,18 @@ export const api = {
   upload: (sessionId: number, localPaths: string[], remoteDir: string, onConflict: Conflict) =>
     invoke<void>("upload", { sessionId, localPaths, remoteDir, onConflict }),
   /** Saves to the download folder of the settings when `localDir` is null. */
-  download: (sessionId: number, remotePaths: string[], localDir: string | null, onConflict: Conflict) =>
-    invoke<void>("download", { sessionId, remotePaths, localDir, onConflict }),
+  /** `size` is what the listing showed; it only goes into the estimate of the remaining time. */
+  download: (
+    sessionId: number,
+    remoteFiles: { path: string; size: number | null }[],
+    localDir: string | null,
+    onConflict: Conflict,
+  ) => invoke<void>("download", { sessionId, remoteFiles, localDir, onConflict }),
   /** Queues a failed or cancelled transfer again, continuing where it stopped. */
-  retryTransfer: (sessionId: number, transfer: { direction: Direction; local: string; remote: string }) =>
-    invoke<void>("retry_transfer", { sessionId, transfer }),
+  retryTransfer: (
+    sessionId: number,
+    transfer: { direction: Direction; local: string; remote: string; size: number | null },
+  ) => invoke<void>("retry_transfer", { sessionId, transfer }),
   /** A running transfer stops after its current chunk and keeps what it moved. */
   pauseTransfer: (sessionId: number, id: number) => invoke<void>("pause_transfer", { sessionId, id }),
   resumeTransfer: (sessionId: number, id: number) => invoke<void>("resume_transfer", { sessionId, id }),

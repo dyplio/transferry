@@ -44,9 +44,11 @@ pub enum OnConflict {
 #[derive(Debug)]
 pub enum TransferEvent {
     /// Always the first event of a transfer, sent before it can start.
+    /// `size` is the one given to [`Transfers::enqueue`].
     Queued {
         id: TransferId,
         transfer: Transfer,
+        size: Option<u64>,
     },
     /// `offset` is where the transfer starts; above zero means it resumed.
     Started {
@@ -190,13 +192,18 @@ impl Transfers {
 
     /// Adds a transfer to the end of the queue. Must be called from within a
     /// Tokio runtime.
-    pub fn enqueue(&self, transfer: Transfer, on_conflict: OnConflict) -> TransferId {
+    ///
+    /// `size` is what the caller expects the source to hold, e.g. from a
+    /// directory listing. It is only passed on in [`TransferEvent::Queued`], so
+    /// the time a queue needs can be estimated before each transfer starts.
+    pub fn enqueue(&self, transfer: Transfer, on_conflict: OnConflict, size: Option<u64>) -> TransferId {
         let id = TransferId(self.shared.next_id.fetch_add(1, Ordering::Relaxed));
         let mut queue = self.shared.lock();
         // Sent while holding the lock, so no worker can report `Started` first.
         self.shared.emit(TransferEvent::Queued {
             id,
             transfer: transfer.clone(),
+            size,
         });
         queue.waiting.push_back(Job {
             id,
