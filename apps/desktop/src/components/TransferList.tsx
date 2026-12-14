@@ -28,10 +28,14 @@ export function TransferList({
   onCancelAll,
   onClearFinished,
 }: Props) {
-  if (items.length === 0) return null;
-
   const counts: Partial<Record<TransferStatus, number>> = {};
   for (const item of items) counts[item.status] = (counts[item.status] ?? 0) + 1;
+  // Between two small files a slot is busy opening the next one, which reports as started only
+  // after a round trip: without holding the count, "3 active" keeps dropping for a moment.
+  const active = useHeldMaximum(counts.active ?? 0, counts.queued ? 1000 : 0);
+  if (active) counts.active = active;
+  if (items.length === 0) return null;
+
   const summary = (["active", "queued", "paused", "failed"] as const)
     .filter((status) => counts[status])
     .map((status) => `${counts[status]} ${status}`)
@@ -74,6 +78,16 @@ export function TransferList({
       <Rows items={items} onPause={onPause} onCancel={onCancel} onResume={onResume} />
     </section>
   );
+}
+
+/** The largest `value` of the last `holdMs`, or `value` itself when `holdMs` is 0. */
+function useHeldMaximum(value: number, holdMs: number): number {
+  const held = useRef({ value, until: 0 });
+  const now = performance.now();
+  if (holdMs === 0 || value >= held.current.value || now > held.current.until) {
+    held.current = { value, until: now + holdMs };
+  }
+  return held.current.value;
 }
 
 /** How long the waiting and running transfers still take, updated every second even while no data arrives. */
