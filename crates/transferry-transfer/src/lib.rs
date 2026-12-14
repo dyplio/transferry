@@ -2,9 +2,11 @@
 //!
 //! [`Transfers`] is a queue per connection: transfers start in the order they
 //! were added, at most `concurrency` at a time, and report their progress as
-//! [`TransferEvent`]s. Interrupted transfers can be resumed.
+//! [`TransferEvent`]s. Interrupted transfers can be resumed. [`Limits`] cap
+//! their bandwidth.
 
 mod job;
+mod rate;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -15,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use transferry_core::{Backend, Error, RemotePath};
+
+pub use rate::RateLimit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -91,6 +95,14 @@ impl TransferEvent {
     }
 }
 
+/// Bandwidth caps for downloads and uploads. Clones share their budgets, so
+/// one `Limits` given to several queues limits them together.
+#[derive(Debug, Clone, Default)]
+pub struct Limits {
+    pub download: RateLimit,
+    pub upload: RateLimit,
+}
+
 /// The transfer queue of one connection.
 ///
 /// Dropping it does not stop transfers that were already added.
@@ -100,6 +112,7 @@ pub struct Transfers {
 
 struct Shared {
     backend: Arc<dyn Backend>,
+    limits: Limits,
     events: mpsc::UnboundedSender<TransferEvent>,
     next_id: AtomicU64,
     queue: Mutex<Queue>,
@@ -121,9 +134,19 @@ impl Transfers {
     /// Creates a queue that runs at most `concurrency` transfers at once
     /// (at least one), together with the receiver of their events.
     pub fn new(backend: Arc<dyn Backend>, concurrency: usize) -> (Self, mpsc::UnboundedReceiver<TransferEvent>) {
+        Self::with_limits(backend, concurrency, Limits::default())
+    }
+
+    /// Like [`Transfers::new`], with downloads and uploads capped by `limits`.
+    pub fn with_limits(
+        backend: Arc<dyn Backend>,
+        concurrency: usize,
+        limits: Limits,
+    ) -> (Self, mpsc::UnboundedReceiver<TransferEvent>) {
         let (events, receiver) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
             backend,
+            limits,
             events,
             next_id: AtomicU64::new(1),
             queue: Mutex::new(Queue {
@@ -213,7 +236,7 @@ async fn work(shared: Arc<Shared>) {
         let event = tokio::select! {
             biased;
             () = cancelled.cancelled() => TransferEvent::Cancelled { id },
-            result = job::run(shared.backend.as_ref(), &job, |event| shared.emit(event)) => match result {
+            result = job::run(shared.backend.as_ref(), &job, &shared.limits, |event| shared.emit(event)) => match result {
                 Ok(job::Outcome::Finished { transferred }) => TransferEvent::Finished { id, transferred },
                 Ok(job::Outcome::Skipped) => TransferEvent::Skipped { id },
                 Err(error) => TransferEvent::Failed { id, error },

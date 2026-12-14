@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::ErrorKind;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::time::Duration;
@@ -11,6 +12,7 @@ use tauri::Wry;
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewUrl, WebviewWindowBuilder};
 use transferry_sftp::SftpConfig;
+use transferry_transfer::Limits;
 
 use crate::activity::{Event, Level};
 use crate::error::CommandError;
@@ -23,6 +25,8 @@ const WINDOW_LABEL: &str = "settings";
 pub const MENU_ID: &str = "settings";
 const MAX_CONCURRENT_TRANSFERS: usize = 10;
 const MAX_KEEP_ALIVE_SECONDS: u64 = 3600;
+/// 10 GB/s, far beyond any connection; only keeps the bytes per second from overflowing.
+const MAX_LIMIT_KILOBYTES: u64 = 10_000_000;
 
 /// App-wide settings, kept in `settings.json` next to `servers.json`; see ADR 0005.
 /// Layout state such as pane sizes stays in the webview's `localStorage`.
@@ -37,6 +41,10 @@ pub struct Settings {
     pub download_folder: Option<PathBuf>,
     /// Seconds between keep-alive messages on an idle connection, 0 for none. Applies when connecting.
     pub keep_alive_seconds: u64,
+    /// Kilobytes (1000 bytes) per second for all downloads together, 0 for no limit. Applies at once.
+    pub download_limit: u64,
+    /// Like `download_limit`, for uploads.
+    pub upload_limit: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +63,8 @@ impl Default for Settings {
             concurrent_transfers: 3,
             download_folder: None,
             keep_alive_seconds: SftpConfig::DEFAULT_KEEPALIVE.as_secs(),
+            download_limit: 0,
+            upload_limit: 0,
         }
     }
 }
@@ -65,7 +75,15 @@ impl Settings {
         self.concurrent_transfers = self.concurrent_transfers.clamp(1, MAX_CONCURRENT_TRANSFERS);
         self.keep_alive_seconds = self.keep_alive_seconds.min(MAX_KEEP_ALIVE_SECONDS);
         self.download_folder = self.download_folder.filter(|folder| !folder.as_os_str().is_empty());
+        self.download_limit = self.download_limit.min(MAX_LIMIT_KILOBYTES);
+        self.upload_limit = self.upload_limit.min(MAX_LIMIT_KILOBYTES);
         self
+    }
+
+    fn apply_limits(&self, limits: &Limits) {
+        let bytes_per_second = |kilobytes: u64| NonZeroU64::new(kilobytes * 1000);
+        limits.download.set(bytes_per_second(self.download_limit));
+        limits.upload.set(bytes_per_second(self.upload_limit));
     }
 
     pub fn keep_alive(&self) -> Option<Duration> {
@@ -91,6 +109,8 @@ struct SettingsFile {
 pub struct SettingsStore {
     path: Result<PathBuf, CommandError>,
     current: RwLock<Settings>,
+    /// Shared by the transfer queues of all connections, so the limits hold for all of them together.
+    limits: Limits,
     /// Set when the file could not be read; saving would overwrite what a newer version wrote.
     unwritable: Option<String>,
 }
@@ -114,9 +134,12 @@ impl SettingsStore {
             }
         };
         app.set_theme(settings.native_theme());
+        let limits = Limits::default();
+        settings.apply_limits(&limits);
         Self {
             path,
             current: RwLock::new(settings),
+            limits,
             unwritable,
         }
     }
@@ -126,6 +149,10 @@ impl SettingsStore {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    pub fn limits(&self) -> Limits {
+        self.limits.clone()
     }
 }
 
@@ -159,6 +186,7 @@ pub async fn update_settings(
 
     *store.current.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = settings.clone();
     app.set_theme(settings.native_theme());
+    settings.apply_limits(&store.limits);
     // Fails only while the app is closing, when nobody is listening anymore.
     let _ = app.emit("settings-changed", &settings);
     Ok(settings)
@@ -234,6 +262,7 @@ fn read_settings(path: &Path) -> Result<Settings, ReadError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use transferry_transfer::RateLimit;
 
     fn scratch_file(name: &str, content: Option<&str>) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("transferry-settings-{name}-{}", std::process::id()));
@@ -287,6 +316,22 @@ mod tests {
     }
 
     #[test]
+    fn limits_are_kilobytes_per_second_and_zero_is_none() {
+        let settings = Settings {
+            download_limit: 500,
+            upload_limit: 0,
+            ..Settings::default()
+        };
+        let limits = Limits {
+            download: RateLimit::default(),
+            upload: RateLimit::new(NonZeroU64::new(1)),
+        };
+        settings.apply_limits(&limits);
+        assert_eq!(limits.download.bytes_per_second(), NonZeroU64::new(500_000));
+        assert_eq!(limits.upload.bytes_per_second(), None);
+    }
+
+    #[test]
     fn refuses_a_file_from_a_newer_version() {
         let path = scratch_file("newer", Some(r#"{"version": 99}"#));
         assert!(matches!(read_settings(&path), Err(ReadError::Newer(_))));
@@ -299,6 +344,8 @@ mod tests {
             concurrent_transfers: 5,
             download_folder: Some(PathBuf::from("/tmp/somewhere")),
             keep_alive_seconds: 0,
+            download_limit: 500,
+            upload_limit: 0,
         };
         let path = scratch_file("round-trip", None);
         let file = SettingsFile {

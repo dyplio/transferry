@@ -6,7 +6,7 @@ use tokio::fs::{self, File, OpenOptions};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 use transferry_core::{Backend, Error, RemotePath, Result, WriteMode};
 
-use crate::{Job, OnConflict, Transfer, TransferEvent, TransferId};
+use crate::{Job, Limits, OnConflict, RateLimit, Transfer, TransferEvent, TransferId};
 
 const CHUNK_SIZE: usize = 256 * 1024;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -16,11 +16,21 @@ pub(crate) enum Outcome {
     Skipped,
 }
 
-pub(crate) async fn run(backend: &dyn Backend, job: &Job, emit: impl Fn(TransferEvent)) -> Result<Outcome> {
-    let progress = Progress { id: job.id, emit };
+pub(crate) async fn run(
+    backend: &dyn Backend,
+    job: &Job,
+    limits: &Limits,
+    emit: impl Fn(TransferEvent),
+) -> Result<Outcome> {
     match &job.transfer {
-        Transfer::Download { remote, local } => download(backend, remote, local, job.on_conflict, progress).await,
-        Transfer::Upload { local, remote } => upload(backend, local, remote, job.on_conflict, progress).await,
+        Transfer::Download { remote, local } => {
+            let progress = Progress::new(job.id, &limits.download, emit);
+            download(backend, remote, local, job.on_conflict, progress).await
+        }
+        Transfer::Upload { local, remote } => {
+            let progress = Progress::new(job.id, &limits.upload, emit);
+            upload(backend, local, remote, job.on_conflict, progress).await
+        }
     }
 }
 
@@ -29,7 +39,7 @@ async fn download(
     remote: &RemotePath,
     local: &Path,
     on_conflict: OnConflict,
-    progress: Progress<impl Fn(TransferEvent)>,
+    progress: Progress<'_, impl Fn(TransferEvent)>,
 ) -> Result<Outcome> {
     let source = backend.stat(remote).await?;
     if source.is_dir() {
@@ -66,7 +76,7 @@ async fn upload(
     local: &Path,
     remote: &RemotePath,
     on_conflict: OnConflict,
-    progress: Progress<impl Fn(TransferEvent)>,
+    progress: Progress<'_, impl Fn(TransferEvent)>,
 ) -> Result<Outcome> {
     let mut source = File::open(local).await.map_err(|error| local_error(local, error))?;
     let source_metadata = source.metadata().await.map_err(|error| local_error(local, error))?;
@@ -118,7 +128,7 @@ async fn copy<R, W>(
     writer: &mut W,
     offset: u64,
     total: Option<u64>,
-    progress: Progress<impl Fn(TransferEvent)>,
+    progress: Progress<'_, impl Fn(TransferEvent)>,
 ) -> Result<Outcome>
 where
     R: AsyncRead + Unpin + ?Sized,
@@ -129,11 +139,13 @@ where
     let mut transferred = offset;
     let mut last_report = Instant::now();
     loop {
-        let read = reader.read(&mut buffer).await?;
+        let chunk = progress.limit.chunk_size(CHUNK_SIZE);
+        let read = reader.read(&mut buffer[..chunk]).await?;
         if read == 0 {
             break;
         }
         writer.write_all(&buffer[..read]).await?;
+        progress.limit.take(read).await;
         transferred += read as u64;
         if last_report.elapsed() >= PROGRESS_INTERVAL {
             progress.advanced(transferred, total);
@@ -144,12 +156,17 @@ where
     Ok(Outcome::Finished { transferred })
 }
 
-struct Progress<F> {
+struct Progress<'a, F> {
     id: TransferId,
+    limit: &'a RateLimit,
     emit: F,
 }
 
-impl<F: Fn(TransferEvent)> Progress<F> {
+impl<'a, F: Fn(TransferEvent)> Progress<'a, F> {
+    fn new(id: TransferId, limit: &'a RateLimit, emit: F) -> Self {
+        Self { id, limit, emit }
+    }
+
     fn started(&self, offset: u64, total: Option<u64>) {
         (self.emit)(TransferEvent::Started {
             id: self.id,

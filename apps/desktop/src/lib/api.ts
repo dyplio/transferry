@@ -169,6 +169,10 @@ export interface Settings {
   downloadFolder: string | null;
   /** Seconds between keep-alive messages, 0 for none. Applies when connecting. */
   keepAliveSeconds: number;
+  /** Kilobytes (1000 bytes) per second for all downloads together, 0 for no limit. Applies at once. */
+  downloadLimit: number;
+  /** Like `downloadLimit`, for uploads. */
+  uploadLimit: number;
 }
 
 export const api = {
