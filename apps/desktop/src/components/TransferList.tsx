@@ -1,11 +1,14 @@
-import { useRef } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import type { TransferItem, TransferStatus } from "../hooks/useTransfers";
 import { useVirtualRows } from "../hooks/useVirtualRows";
 import { formatDuration, formatSize } from "../lib/format";
+import { estimate } from "../lib/throughput";
 
 interface Props {
   className?: string;
   items: TransferItem[];
+  /** Bytes per second of all transfers together, `null` until measured. */
+  speed: () => number | null;
   onPause: (item: TransferItem) => void;
   onCancel: (item: TransferItem) => void;
   onResume: (item: TransferItem) => void;
@@ -18,16 +21,21 @@ const ROW_HEIGHT = 38;
 export function TransferList({
   className = "",
   items,
+  speed,
   onPause,
   onCancel,
   onResume,
   onCancelAll,
   onClearFinished,
 }: Props) {
-  if (items.length === 0) return null;
-
   const counts: Partial<Record<TransferStatus, number>> = {};
   for (const item of items) counts[item.status] = (counts[item.status] ?? 0) + 1;
+  // Between two small files a slot is busy opening the next one, which reports as started only
+  // after a round trip: without holding the count, "3 active" keeps dropping for a moment.
+  const active = useHeldMaximum(counts.active ?? 0, counts.queued ? 1000 : 0);
+  if (active) counts.active = active;
+  if (items.length === 0) return null;
+
   const summary = (["active", "queued", "paused", "failed"] as const)
     .filter((status) => counts[status])
     .map((status) => `${counts[status]} ${status}`)
@@ -45,6 +53,7 @@ export function TransferList({
           Transfers
         </h2>
         <span className="text-xs text-(--muted)">{summary || "All done"}</span>
+        {unfinished > 0 && <Estimate items={items} speed={speed} />}
         <span className="flex-1" />
         {unfinished > 1 && (
           <button
@@ -71,8 +80,46 @@ export function TransferList({
   );
 }
 
+/** The largest `value` of the last `holdMs`, or `value` itself when `holdMs` is 0. */
+function useHeldMaximum(value: number, holdMs: number): number {
+  const held = useRef({ value, until: 0 });
+  const now = performance.now();
+  if (holdMs === 0 || value >= held.current.value || now > held.current.until) {
+    held.current = { value, until: now + holdMs };
+  }
+  return held.current.value;
+}
+
+/** How long the waiting and running transfers still take, updated every second even while no data arrives. */
+function Estimate({ items, speed }: Pick<Props, "items" | "speed">) {
+  const [, tick] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const perSecond = speed();
+  const { bytes, seconds } = estimate(items, perSecond);
+  let text: string;
+  if (bytes !== null && perSecond && seconds !== null) {
+    text = `${formatDuration(seconds)} left (${formatSize(bytes)} at ${formatSize(perSecond)}/s)`;
+  } else if (bytes !== null) {
+    text = `${formatSize(bytes)} left`;
+  } else if (perSecond) {
+    text = `${formatSize(perSecond)}/s`;
+  } else {
+    return null;
+  }
+  return <span className="truncate text-xs text-(--muted)">· {text}</span>;
+}
+
 /** Renders only the rows in view: a download of a large folder lists tens of thousands of files. */
-function Rows({ items, onPause, onCancel, onResume }: Omit<Props, "className" | "onCancelAll" | "onClearFinished">) {
+function Rows({
+  items,
+  onPause,
+  onCancel,
+  onResume,
+}: Omit<Props, "className" | "speed" | "onCancelAll" | "onClearFinished">) {
   const list = useRef<HTMLUListElement>(null);
   const rows = useVirtualRows(list, items.length, ROW_HEIGHT);
 
@@ -92,7 +139,7 @@ function TransferRow({
   onPause,
   onCancel,
   onResume,
-}: Omit<Props, "className" | "items" | "onCancelAll" | "onClearFinished"> & { item: TransferItem }) {
+}: Omit<Props, "className" | "items" | "speed" | "onCancelAll" | "onClearFinished"> & { item: TransferItem }) {
   const tone =
     item.status === "failed" ? "text-(--danger)" : item.status === "done" ? "text-(--success)" : "text-(--accent)";
   const barTone =
@@ -153,7 +200,7 @@ function describe(item: TransferItem): string {
     : formatSize(item.transferred);
   switch (item.status) {
     case "queued":
-      return "Waiting…";
+      return item.total === null ? "Waiting…" : `Waiting · ${formatSize(item.total)}`;
     case "active": {
       if (!item.speed) return progress;
       const left = item.total ? ` · ${formatDuration((item.total - item.transferred) / item.speed)} left` : "";

@@ -162,16 +162,16 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
   /** Into the folder the local pane shows, or the Downloads folder when `toLocalPane` is false. */
   async function download(entries: DirEntry[], toLocalPane: boolean) {
     if (entries.length === 0) return;
-    const remotePaths = entries.map((entry) => entry.path);
+    const remoteFiles = entries.map(({ path, size }) => ({ path, size }));
     if (!toLocalPane || !local.listing) {
-      await report(api.download(session.id, remotePaths, null, "keepBoth"));
+      await report(api.download(session.id, remoteFiles, null, "keepBoth"));
       return;
     }
     const { path, entries: localEntries } = local.listing;
     const existing = new Set(localEntries.map((entry) => entry.name));
     const clashes = entries.map((entry) => entry.name).filter((name) => existing.has(name));
     const choice = clashes.length > 0 ? await askAboutConflicts(clashes, path) : "overwrite";
-    if (choice) await report(api.download(session.id, remotePaths, path, choice));
+    if (choice) await report(api.download(session.id, remoteFiles, path, choice));
   }
 
   const selectedRemote = (remote.listing?.entries ?? []).filter((entry) => remoteSelection.has(entry.path));
@@ -530,6 +530,7 @@ export function Workspace({ session, serverId, title, active, sidebarOpen, onSho
             <TransferList
               className="min-w-0 flex-1"
               items={transfers.items}
+              speed={transfers.speed}
               onPause={transfers.pause}
               onCancel={transfers.cancel}
               onResume={transfers.resume}

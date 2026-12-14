@@ -128,7 +128,7 @@ export type Conflict = "overwrite" | "skip" | "resume" | "keepBoth";
 export type Direction = "upload" | "download";
 
 export type TransferUpdate = { sessionId: number; id: number } & (
-  | { type: "queued"; direction: Direction; name: string; local: string; remote: string }
+  | { type: "queued"; direction: Direction; name: string; local: string; remote: string; size: number | null }
   | { type: "started"; offset: number; total: number | null }
   | { type: "progress"; transferred: number; total: number | null }
   | { type: "finished"; transferred: number }
@@ -224,10 +224,17 @@ export const api = {
   upload: (sessionId: number, localPaths: string[], remoteDir: string, onConflict: Conflict) =>
     invoke<void>("upload", { sessionId, localPaths, remoteDir, onConflict }),
   /** Saves to the download folder of the settings when `localDir` is null. */
-  download: (sessionId: number, remotePaths: string[], localDir: string | null, onConflict: Conflict) =>
-    invoke<void>("download", { sessionId, remotePaths, localDir, onConflict }),
-  resumeTransfer: (sessionId: number, transfer: { direction: Direction; local: string; remote: string }) =>
-    invoke<void>("resume_transfer", { sessionId, transfer }),
+  /** `size` is what the listing showed; it only goes into the estimate of the remaining time. */
+  download: (
+    sessionId: number,
+    remoteFiles: { path: string; size: number | null }[],
+    localDir: string | null,
+    onConflict: Conflict,
+  ) => invoke<void>("download", { sessionId, remoteFiles, localDir, onConflict }),
+  resumeTransfer: (
+    sessionId: number,
+    transfer: { direction: Direction; local: string; remote: string; size: number | null },
+  ) => invoke<void>("resume_transfer", { sessionId, transfer }),
   cancelTransfer: (sessionId: number, id: number) => invoke<void>("cancel_transfer", { sessionId, id }),
   cancelAllTransfers: (sessionId: number) => invoke<void>("cancel_all_transfers", { sessionId }),
   /** Updates arrive in batches, in order, at most every 100 ms per connection. */
