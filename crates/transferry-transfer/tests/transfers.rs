@@ -82,6 +82,7 @@ async fn uploads_and_downloads_files_larger_than_one_chunk() {
             remote: remote("/uploaded.bin"),
         },
         OnConflict::Overwrite,
+        None,
     );
     let (offset, event) = outcome(&mut events, upload).await;
     assert_eq!(offset, Some(0));
@@ -103,6 +104,7 @@ async fn uploads_and_downloads_files_larger_than_one_chunk() {
             local: dir.join("downloaded.bin"),
         },
         OnConflict::Overwrite,
+        None,
     );
     let (_, event) = outcome(&mut events, download).await;
     assert!(matches!(event, TransferEvent::Finished { .. }), "{event:?}");
@@ -124,6 +126,7 @@ async fn resumes_an_interrupted_download() {
             local: dir.join("file.bin"),
         },
         OnConflict::Resume,
+        None,
     );
 
     let (offset, event) = outcome(&mut events, id).await;
@@ -156,6 +159,7 @@ async fn resumes_an_interrupted_upload() {
             remote: remote("/file.bin"),
         },
         OnConflict::Resume,
+        None,
     );
 
     let (offset, event) = outcome(&mut events, id).await;
@@ -178,6 +182,7 @@ async fn starts_over_when_the_destination_is_larger_than_the_source() {
             local: dir.join("file.txt"),
         },
         OnConflict::Resume,
+        None,
     );
 
     let (offset, _) = outcome(&mut events, id).await;
@@ -204,7 +209,7 @@ async fn skips_existing_destinations_when_asked() {
         },
     ];
     for transfer in transfers_both_ways {
-        let id = transfers.enqueue(transfer, OnConflict::Skip);
+        let id = transfers.enqueue(transfer, OnConflict::Skip, None);
         let (offset, event) = outcome(&mut events, id).await;
         assert_eq!(offset, None, "a skipped transfer never starts");
         assert!(matches!(event, TransferEvent::Skipped { .. }), "{event:?}");
@@ -232,6 +237,7 @@ async fn limits_the_bandwidth_of_each_direction() {
             local: dir.join("file.bin"),
         },
         OnConflict::Overwrite,
+        None,
     );
     let (_, event) = outcome(&mut events, id).await;
     assert!(matches!(event, TransferEvent::Finished { .. }), "{event:?}");
@@ -249,6 +255,7 @@ async fn limits_the_bandwidth_of_each_direction() {
             remote: remote("/copy.bin"),
         },
         OnConflict::Overwrite,
+        None,
     );
     let (_, event) = outcome(&mut events, id).await;
     assert!(matches!(event, TransferEvent::Finished { .. }), "{event:?}");
@@ -274,6 +281,7 @@ async fn uploads_replace_existing_files_but_never_directories() {
             remote: remote("/file.txt"),
         },
         OnConflict::Overwrite,
+        None,
     );
     let (offset, event) = outcome(&mut events, id).await;
     assert_eq!(offset, Some(0));
@@ -289,6 +297,7 @@ async fn uploads_replace_existing_files_but_never_directories() {
             remote: remote("/folder"),
         },
         OnConflict::Overwrite,
+        None,
     );
     let (_, event) = outcome(&mut events, id).await;
     assert!(
@@ -308,6 +317,7 @@ async fn a_missing_source_fails_without_touching_the_destination() {
             local: dir.join("missing.txt"),
         },
         OnConflict::Overwrite,
+        None,
     );
 
     let (_, event) = outcome(&mut events, id).await;
@@ -333,6 +343,7 @@ async fn runs_in_order_within_the_concurrency_limit_and_cancels() {
                 local: dir.join(name),
             },
             OnConflict::Overwrite,
+            None,
         )
     };
     let [a, b, c] = [download("a"), download("b"), download("c")];
@@ -419,4 +430,26 @@ impl Backend for StalledReads {
     async fn rename(&self, from: &RemotePath, to: &RemotePath) -> Result<()> {
         self.0.rename(from, to).await
     }
+}
+
+#[tokio::test]
+async fn announces_the_expected_size_before_starting() {
+    let dir = local_dir("expected-size");
+    let backend = MemoryBackend::new();
+    backend.put("/file.txt", "data");
+    let (transfers, mut events) = Transfers::new(Arc::new(backend), 1);
+
+    let id = transfers.enqueue(
+        Transfer::Download {
+            remote: remote("/file.txt"),
+            local: dir.join("file.txt"),
+        },
+        OnConflict::Overwrite,
+        Some(4),
+    );
+    let queued = next(&mut events).await;
+    assert!(
+        matches!(queued, TransferEvent::Queued { id: queued_id, size: Some(4), .. } if queued_id == id),
+        "{queued:?}"
+    );
 }

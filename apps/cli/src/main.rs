@@ -97,7 +97,7 @@ async fn transfer(backend: SftpBackend, transfer: Transfer, resume: bool, label:
     } else {
         OnConflict::Overwrite
     };
-    transfers.enqueue(transfer, on_conflict);
+    transfers.enqueue(transfer, on_conflict, None);
 
     let show_progress = std::io::stderr().is_terminal();
     let result = loop {
