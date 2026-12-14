@@ -113,11 +113,39 @@ pub async fn run_conformance(backend: &dyn Backend, scratch: &RemotePath) {
     backend.remove_all(&tree).await.expect("remove_all on a directory tree");
     assert_not_found(backend, &tree).await;
 
+    second_session(backend, &renamed).await;
+
     backend.remove_all(&renamed).await.expect("remove_all on a file");
     assert_not_found(backend, &renamed).await;
     backend.remove_dir(&child).await.expect("remove nested dir");
     backend.remove_dir(&root).await.expect("remove_dir");
     assert_not_found(backend, &root).await;
+}
+
+/// A second session sees what the first one wrote, and closing it leaves the first one working.
+async fn second_session(backend: &dyn Backend, file: &RemotePath) {
+    let second = match backend.open_session().await {
+        Ok(second) => second,
+        Err(Error::Unsupported(_)) => return,
+        Err(error) => panic!("open_session: {error}"),
+    };
+    assert_eq!(
+        read(second.as_ref(), file, 0).await,
+        read(backend, file, 0).await,
+        "both sessions see the same file"
+    );
+    let other = file.parent().unwrap().join("from-second-session.txt").unwrap();
+    write(second.as_ref(), &other, WriteMode::CreateNew, b"second").await;
+    second.close().await.expect("close the second session");
+    assert_eq!(
+        read(backend, &other, 0).await,
+        b"second",
+        "the first session works after the second closed"
+    );
+    backend
+        .remove_file(&other)
+        .await
+        .expect("remove the second session's file");
 }
 
 async fn write(backend: &dyn Backend, path: &RemotePath, mode: WriteMode, data: &[u8]) {
