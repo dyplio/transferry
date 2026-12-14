@@ -105,6 +105,10 @@ impl Backend for MemoryBackend {
         }
     }
 
+    async fn open_session(&self) -> Result<Box<dyn Backend>> {
+        Ok(Box::new(self.clone()))
+    }
+
     async fn list(&self, path: &RemotePath) -> Result<Vec<Entry>> {
         let tree = self.lock();
         require_directory(&tree, path)?;
