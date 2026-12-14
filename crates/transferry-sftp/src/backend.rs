@@ -1,4 +1,6 @@
 use std::io::SeekFrom;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use async_trait::async_trait;
 use russh::Disconnect;
@@ -11,18 +13,50 @@ use transferry_core::{
     Backend, BoxReader, BoxWriter, Capabilities, Entry, EntryKind, Error, Metadata, RemotePath, Result, WriteMode,
 };
 
+use crate::connect::open_sftp;
 use crate::host_key::HostKeyVerifier;
 
 pub struct SftpBackend {
-    // Dropping the handle closes the SSH connection, so it lives as long as
-    // the SFTP session that runs on top of it.
-    ssh: Handle<HostKeyVerifier>,
+    connection: Arc<Connection>,
     sftp: SftpSession,
+    closed: AtomicBool,
+}
+
+/// The SSH connection that every session opened on it shares. Dropping the last session drops the handle,
+/// which closes the connection as well.
+struct Connection {
+    ssh: Handle<HostKeyVerifier>,
+    /// Sessions not closed yet: closing the last one disconnects, while dropped ones still hold the handle.
+    sessions: AtomicUsize,
 }
 
 impl SftpBackend {
     pub(crate) fn new(ssh: Handle<HostKeyVerifier>, sftp: SftpSession) -> Self {
-        Self { ssh, sftp }
+        let connection = Connection {
+            ssh,
+            sessions: AtomicUsize::new(0),
+        };
+        Self::on(Arc::new(connection), sftp)
+    }
+
+    fn on(connection: Arc<Connection>, sftp: SftpSession) -> Self {
+        connection.sessions.fetch_add(1, Ordering::SeqCst);
+        Self {
+            connection,
+            sftp,
+            closed: AtomicBool::new(false),
+        }
+    }
+
+    /// Whether this was the last open session on the connection. Counts each session once.
+    fn end(&self) -> bool {
+        !self.closed.swap(true, Ordering::SeqCst) && self.connection.sessions.fetch_sub(1, Ordering::SeqCst) == 1
+    }
+}
+
+impl Drop for SftpBackend {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -160,10 +194,20 @@ impl Backend for SftpBackend {
             .map_err(|error| sftp_error(from, error))
     }
 
+    async fn open_session(&self) -> Result<Box<dyn Backend>> {
+        let sftp = open_sftp(&self.connection.ssh).await?;
+        Ok(Box::new(Self::on(self.connection.clone(), sftp)))
+    }
+
     async fn close(&self) -> Result<()> {
         // Best effort: the server may already have dropped the connection.
         let _ = self.sftp.close().await;
-        self.ssh
+        if !self.end() {
+            // Other sessions still use the connection.
+            return Ok(());
+        }
+        self.connection
+            .ssh
             .disconnect(Disconnect::ByApplication, "", "en")
             .await
             .map_err(|error| Error::Connection(error.to_string()))

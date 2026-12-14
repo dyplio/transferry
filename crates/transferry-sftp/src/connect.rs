@@ -81,18 +81,26 @@ impl SftpBackend {
 
         let mut handle = client::connect(ssh_config, (config.host.as_str(), config.port), verifier).await?;
         authenticate(&mut handle, &config).await?;
-
-        let channel = handle.channel_open_session().await.map_err(connection_error)?;
-        channel
-            .request_subsystem(true, "sftp")
-            .await
-            .map_err(connection_error)?;
-        let sftp = SftpSession::new_with_config(channel.into_stream(), sftp_config())
-            .await
-            .map_err(|error| Error::Protocol(error.to_string()))?;
+        let sftp = open_sftp(&handle).await?;
 
         Ok(Self::new(handle, sftp))
     }
+}
+
+/// Starts an SFTP session on a channel of its own.
+pub(crate) async fn open_sftp(handle: &client::Handle<HostKeyVerifier>) -> Result<SftpSession> {
+    let channel = handle.channel_open_session().await.map_err(|error| match error {
+        // OpenSSH refuses channels beyond `MaxSessions` (10 by default, 1 on some hardened servers).
+        russh::Error::ChannelOpenFailure(_) => Error::Unsupported("another session on this connection"),
+        error => connection_error(error),
+    })?;
+    channel
+        .request_subsystem(true, "sftp")
+        .await
+        .map_err(connection_error)?;
+    SftpSession::new_with_config(channel.into_stream(), sftp_config())
+        .await
+        .map_err(|error| Error::Protocol(error.to_string()))
 }
 
 /// How much the server may send before we acknowledge it. Downloads cannot go
