@@ -2,8 +2,7 @@ import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef,
 import { createPortal } from "react-dom";
 
 export type MenuItem =
-  | { label: string; shortcut?: string; danger?: boolean; disabled?: boolean; onSelect: () => void }
-  | "separator";
+  { label: string; shortcut?: string; danger?: boolean; disabled?: boolean; onSelect: () => void } | "separator";
 
 interface Props {
   x: number;
