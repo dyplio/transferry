@@ -250,6 +250,10 @@ pub fn forward_events(
             let mut outcomes = Vec::new();
             let mut stopped = Vec::new();
             for event in batch.drain(..) {
+                if event.is_final() {
+                    let finished = matches!(event, TransferEvent::Finished { .. });
+                    crate::edits::transfer_ended(&app, connection_id, event.id(), finished);
+                }
                 let update = TransferUpdate::new(connection_id, event);
                 if let Some(event) = activity(&mut running, &update) {
                     let event = event.connection(&connection);

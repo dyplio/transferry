@@ -43,6 +43,13 @@ pub struct Connection {
     config: SftpConfig,
 }
 
+impl Connection {
+    /// The transfers' session, for the few requests that belong with them.
+    pub fn backend(&self) -> &Arc<dyn Backend> {
+        &self.transfer_backend
+    }
+}
+
 pub struct Session {
     pub label: String,
     pub backend: Arc<dyn Backend>,
@@ -406,6 +413,7 @@ async fn end_connection(
 ) -> Result<(), CommandError> {
     sessions.connections.write().await.remove(&connection.id);
     connection.transfers.cancel_all();
+    crate::edits::connection_closed(app, connection.id);
     // Each session counts on its connection, which ends with the last of them.
     let _ = connection.transfer_backend.close().await;
     let mut closed = Ok(());
