@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
-use transferry_sftp::{default_ssh_config, read_ssh_config};
+use transferry_sftp::{SshHost, default_ssh_config, read_ssh_config};
 
 use crate::error::CommandError;
 
@@ -57,7 +57,27 @@ pub struct SshConfigHost {
     identity_agent: Option<String>,
 }
 
-/// The hosts of `~/.ssh/config`; none when there is no such file.
+/// Services whose SSH servers only speak Git. They are often in `~/.ssh/config`, but there are no files to browse.
+const GIT_HOSTS: [&str; 10] = [
+    "github.com",
+    "ssh.github.com",
+    "gitlab.com",
+    "altssh.gitlab.com",
+    "bitbucket.org",
+    "altssh.bitbucket.org",
+    "ssh.dev.azure.com",
+    "vs-ssh.visualstudio.com",
+    "codeberg.org",
+    "git.sr.ht",
+];
+
+/// Goes by the host that is connected to, as aliases like `github-work` are common for a second account.
+fn is_git_host(host: &SshHost) -> bool {
+    let name = host.host_name.as_deref().unwrap_or(&host.alias);
+    GIT_HOSTS.iter().any(|git_host| name.eq_ignore_ascii_case(git_host))
+}
+
+/// The hosts of `~/.ssh/config` that may serve files; none when there is no such file.
 #[tauri::command]
 pub async fn list_ssh_config_hosts() -> Result<Vec<SshConfigHost>, CommandError> {
     let Some(path) = default_ssh_config() else {
@@ -69,6 +89,7 @@ pub async fn list_ssh_config_hosts() -> Result<Vec<SshConfigHost>, CommandError>
             .map_err(|error| CommandError::other(error.to_string()))??;
     Ok(hosts
         .into_iter()
+        .filter(|host| !is_git_host(host))
         .map(|host| SshConfigHost {
             alias: host.alias,
             host_name: host.host_name,
@@ -182,6 +203,22 @@ mod tests {
             password_saved: id == "a",
             passphrase_saved: id == "c",
         }
+    }
+
+    #[test]
+    fn git_hosts_are_told_by_the_host_name_they_resolve_to() {
+        let host = |alias: &str, host_name: Option<&str>| SshHost {
+            alias: alias.into(),
+            host_name: host_name.map(Into::into),
+            ..SshHost::default()
+        };
+        assert!(is_git_host(&host("gitlab.com", None)));
+        assert!(is_git_host(&host("github-work", Some("GitHub.com"))));
+        assert!(is_git_host(&host("github.com", Some("ssh.github.com"))));
+
+        assert!(!is_git_host(&host("web", None)));
+        assert!(!is_git_host(&host("gitlab.example.com", None)));
+        assert!(!is_git_host(&host("github.com", Some("files.example.com"))));
     }
 
     #[test]

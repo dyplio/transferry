@@ -14,14 +14,14 @@ import {
 } from "../lib/api";
 import { ChangedHostKeyPrompt, UnknownHostPrompt } from "./HostKeyPrompts";
 import { PlusIcon, ServerIcon } from "./Icons";
-import { isMac } from "./layout";
+import { isMac, isWindows } from "./layout";
 
 export const NEW_SERVER = "new";
 /** Selects a host of `~/.ssh/config`, which opens as a new server filled in from it. */
 const SSH_HOST = "ssh:";
 
 /** What the system calls the place passwords are kept. */
-const keychain = isMac ? "Keychain" : navigator.userAgent.includes("Windows") ? "Credential Manager" : "keyring";
+const keychain = isMac ? "Keychain" : isWindows ? "Credential Manager" : "keyring";
 
 /** The hosts of `~/.ssh/config` that are not saved yet under their alias. */
 function useSshHosts(servers: SavedServer[]) {
