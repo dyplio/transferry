@@ -18,6 +18,8 @@
   --faint: #a1a1aa;
   --line: rgb(15 23 42 / 0.08);
   --hover: rgb(15 23 42 / 0.05);
+  --scrollbar: rgb(15 23 42 / 0.22);
+  --scrollbar-hover: rgb(15 23 42 / 0.4);
   --accent: #0369a1;
   --accent-hover: #075985;
   --accent-soft: rgb(3 105 161 / 0.12);
@@ -40,6 +42,8 @@
     --faint: #71717a;
     --line: rgb(255 255 255 / 0.08);
     --hover: rgb(255 255 255 / 0.06);
+    --scrollbar: rgb(255 255 255 / 0.2);
+    --scrollbar-hover: rgb(255 255 255 / 0.36);
     --accent: #0284c7;
     --accent-hover: #0369a1;
     --accent-soft: rgb(56 189 248 / 0.16);
@@ -67,6 +71,36 @@ body {
 
 input {
   user-select: text;
+}
+
+/* Only on Windows: any ::-webkit-scrollbar rule would replace the overlay scrollbars of macOS with permanent ones. */
+.windows {
+  & ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  & ::-webkit-scrollbar-track,
+  & ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  /* The transparent border keeps the thumb slim but easy to grab. */
+  & ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--scrollbar) content-box;
+  }
+
+  & ::-webkit-scrollbar-thumb:hover,
+  & ::-webkit-scrollbar-thumb:active {
+    background-color: var(--scrollbar-hover);
+  }
+
+  /* Starts below the rounded corner of the card. */
+  & .card ::-webkit-scrollbar-track {
+    margin-top: 14px;
+  }
 }
 
 /* Frosted panels on top of the window background. */
