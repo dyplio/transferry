@@ -11,7 +11,8 @@ interface Props {
   perPixel: () => number;
   /** Change per arrow key press. */
   step: number;
-  onChange: (value: number) => void;
+  /** `by` tells a drag from a key press, for a caller that snaps between sizes. */
+  onChange: (value: number, by: "drag" | "key") => void;
   /** On double-click, back to the default size. */
   onReset?: () => void;
   /** `none` for a handle that draws its own line around the controls on top of it; `line` for a thin divider. */
@@ -48,7 +49,7 @@ export function Splitter({
 
     const move = (moveEvent: globalThis.PointerEvent) => {
       const position = vertical ? moveEvent.clientX : moveEvent.clientY;
-      onChange(clamp(startValue + (position - start) * factor));
+      onChange(clamp(startValue + (position - start) * factor), "drag");
     };
     const stop = () => {
       document.body.style.cursor = "";
@@ -75,7 +76,7 @@ export function Splitter({
               : null;
     if (next === null) return;
     event.preventDefault();
-    onChange(clamp(next));
+    onChange(clamp(next), "key");
   }
 
   return (
