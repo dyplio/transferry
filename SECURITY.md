@@ -5,7 +5,7 @@ Transferry handles passwords, private keys and host keys, so we take security re
 ## Reporting a vulnerability
 
 **Please do not open a public issue.** Report vulnerabilities privately through
-[GitHub's private vulnerability reporting](https://github.com/jdiepold/transferry/security/advisories/new).
+[GitHub's private vulnerability reporting](https://github.com/dyplio/transferry/security/advisories/new).
 
 Please include:
 

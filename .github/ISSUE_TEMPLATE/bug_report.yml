@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for reporting! Please **do not** include passwords, private keys or server addresses you want to keep private.
-        Security issues go to https://github.com/jdiepold/transferry/security/advisories/new instead.
+        Security issues go to https://github.com/dyplio/transferry/security/advisories/new instead.
   - type: textarea
     id: what-happened
     attributes:
