@@ -14,7 +14,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
-repository = "https://github.com/jdiepold/transferry"
+repository = "https://github.com/dyplio/transferry"
 
 [workspace.dependencies]
 transferry-core = { path = "crates/transferry-core", version = "0.1.0" }
