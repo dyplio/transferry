@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/transferry-core",
+    "crates/transferry-s3",
     "crates/transferry-sftp",
     "crates/transferry-testkit",
     "crates/transferry-transfer",
@@ -18,6 +19,7 @@ repository = "https://github.com/dyplio/transferry"
 
 [workspace.dependencies]
 transferry-core = { path = "crates/transferry-core", version = "0.1.0" }
+transferry-s3 = { path = "crates/transferry-s3", version = "0.1.0" }
 transferry-sftp = { path = "crates/transferry-sftp", version = "0.1.0" }
 transferry-testkit = { path = "crates/transferry-testkit" }
 transferry-transfer = { path = "crates/transferry-transfer", version = "0.1.0" }
@@ -25,9 +27,18 @@ transferry-transfer = { path = "crates/transferry-transfer", version = "0.1.0" }
 anyhow = "1"
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 async-trait = "0.1"
+aws-sdk-s3 = { version = "1", default-features = false, features = [
+    "behavior-version-latest",
+    "default-https-client",
+    "rt-tokio",
+] }
+bytes = "1"
 clap = { version = "4.6", features = ["derive", "env"] }
+futures-util = "0.3"
 keyring-core = "1"
+mime_guess = "2"
 notify-debouncer-mini = "0.8"
+percent-encoding = "2"
 russh = "0.66"
 russh-sftp = "4"
 rpassword = "7"
