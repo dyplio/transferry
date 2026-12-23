@@ -97,7 +97,9 @@ export function localName(path: string): string {
 
 export function localParent(path: string): string {
   const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return cut <= 0 ? path.slice(0, cut + 1) : path.slice(0, cut);
+  // Keep the separator of a root: "C:" alone is the current folder of drive C, not its root.
+  const root = cut <= 0 || (cut === 2 && path[1] === ":");
+  return root ? path.slice(0, cut + 1) : path.slice(0, cut);
 }
 
 export function plural(count: number, word: string): string {

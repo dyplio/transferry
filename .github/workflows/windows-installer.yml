@@ -1,0 +1,36 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  # A change to this workflow builds the installer in its pull request, before it reaches main.
+  pull_request:
+    paths: [.github/workflows/windows-installer.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Build installer
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run tauri build -- --bundles nsis
+      # Unsigned: SmartScreen warns once before the first start.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: transferry-windows-x64
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
