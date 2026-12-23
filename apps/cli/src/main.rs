@@ -1,9 +1,12 @@
+mod mcp;
+mod shares;
+
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use transferry_core::{Backend, EntryKind, Error, RemotePath};
 use transferry_sftp::{
     Auth, SftpBackend, SftpConfig, SshHost, agent_socket, default_ssh_config, expand_home, key_needs_passphrase,
@@ -12,10 +15,21 @@ use transferry_sftp::{
 use transferry_transfer::{OnConflict, Transfer, TransferEvent, Transfers};
 use url::Url;
 
+const PASSWORD_VARIABLE: &str = "TRANSFERRY_PASSWORD";
+
 /// Transfer files over SFTP from the command line.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
+    #[command(flatten)]
+    sign_in: SignIn,
+
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Args, Clone)]
+struct SignIn {
     /// Private key used instead of a password.
     #[arg(short, long, global = true)]
     identity: Option<PathBuf>,
@@ -23,9 +37,6 @@ struct Cli {
     /// Sign in with the keys of the running SSH agent.
     #[arg(short = 'A', long, global = true, conflicts_with = "identity")]
     agent: bool,
-
-    #[command(subcommand)]
-    command: Command,
 }
 
 #[derive(Subcommand)]
@@ -48,6 +59,17 @@ enum Command {
         #[arg(short = 'c', long = "continue")]
         resume: bool,
     },
+    /// Let an AI agent read the given folders, as an MCP server on standard input and output.
+    ///
+    /// The agent can list folders and read files inside them, nothing else, and never sees how you sign in.
+    /// Nobody can answer prompts here, so sign in with an SSH agent or a key without a passphrase, and connect
+    /// once with `transferry ls` to trust the server's host key. Everything the agent does is logged and shown
+    /// in the desktop app's activity log.
+    Mcp {
+        /// A folder to share, e.g. `sftp://user@host/var/www`. Several may be on different servers.
+        #[arg(required = true, value_name = "URL")]
+        folders: Vec<String>,
+    },
 }
 
 #[tokio::main]
@@ -55,7 +77,7 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     match &cli.command {
         Command::Ls { url } => {
-            let (backend, path) = connect(url, &cli).await?;
+            let (backend, path) = connect(url, &cli.sign_in).await?;
             for entry in backend.list(&path).await? {
                 let marker = if entry.metadata.kind == EntryKind::Directory {
                     "/"
@@ -68,7 +90,7 @@ async fn main() -> Result<()> {
             backend.close().await?;
         }
         Command::Get { url, local, resume } => {
-            let (backend, remote) = connect(url, &cli).await?;
+            let (backend, remote) = connect(url, &cli.sign_in).await?;
             let local = match local {
                 Some(local) => local.clone(),
                 None => PathBuf::from(remote.file_name().context("the URL must point to a file")?),
@@ -77,7 +99,7 @@ async fn main() -> Result<()> {
             transfer(backend, Transfer::Download { remote, local }, *resume, &label).await?;
         }
         Command::Put { local, url, resume } => {
-            let (backend, remote) = connect(url, &cli).await?;
+            let (backend, remote) = connect(url, &cli.sign_in).await?;
             let label = format!("{} -> {remote}", local.display());
             let upload = Transfer::Upload {
                 local: local.clone(),
@@ -85,6 +107,7 @@ async fn main() -> Result<()> {
             };
             transfer(backend, upload, *resume, &label).await?;
         }
+        Command::Mcp { folders } => mcp::serve(folders, &cli.sign_in).await?,
     }
     Ok(())
 }
@@ -165,11 +188,27 @@ fn human_size(bytes: u64) -> String {
     }
 }
 
-async fn connect(url: &str, cli: &Cli) -> Result<(SftpBackend, RemotePath)> {
+/// Where a password or passphrase comes from.
+enum Secrets {
+    /// `TRANSFERRY_PASSWORD`, else a prompt.
+    Ask,
+    /// Nobody is there to answer a prompt.
+    Given { password: Option<String> },
+}
+
+fn parse_url(url: &str) -> Result<Url> {
     let url = Url::parse(url).with_context(|| format!("invalid URL {url}"))?;
     if url.scheme() != "sftp" {
         bail!("unsupported scheme {}://, only sftp:// is available yet", url.scheme());
     }
+    Ok(url)
+}
+
+fn remote_path(url: &Url) -> Result<RemotePath> {
+    Ok(RemotePath::parse(&percent_decode(url.path()))?)
+}
+
+fn sftp_config(url: &Url, sign_in: &SignIn, secrets: Secrets) -> Result<SftpConfig> {
     let alias = url.host_str().context("the URL needs a host")?;
     // ~/.ssh/config fills in what the URL leaves out, as with `ssh`.
     let ssh_host = match default_ssh_config() {
@@ -183,35 +222,46 @@ async fn connect(url: &str, cli: &Cli) -> Result<(SftpBackend, RemotePath)> {
         (user, _) => user.to_owned(),
     };
     let port = url.port().or(ssh_host.port).unwrap_or(22);
-    let identity = match (&cli.identity, ssh_host.identity_file) {
+    let identity = match (&sign_in.identity, ssh_host.identity_file) {
         (Some(path), _) => Some(path.clone()),
-        (None, Some(file)) if !cli.agent => Some(expand_home(&file).context("could not find the home directory")?),
+        (None, Some(file)) if !sign_in.agent => Some(expand_home(&file).context("could not find the home directory")?),
         _ => None,
     };
     let auth = match identity {
-        _ if cli.agent => Auth::Agent {
+        _ if sign_in.agent => Auth::Agent {
             socket: match &ssh_host.identity_agent {
                 Some(value) => agent_socket(value)?,
                 None => None,
             },
         },
         Some(path) => Auth::PrivateKey {
-            passphrase: if key_needs_passphrase(&path)? {
-                Some(rpassword::prompt_password(format!(
+            passphrase: match secrets {
+                _ if !key_needs_passphrase(&path)? => None,
+                Secrets::Ask => Some(rpassword::prompt_password(format!(
                     "Passphrase for {}: ",
                     path.display()
-                ))?)
-            } else {
-                None
+                ))?),
+                Secrets::Given { .. } => bail!(
+                    "the key {} needs a passphrase, which nobody can enter here; add it to the SSH agent and use --agent",
+                    path.display()
+                ),
             },
             path,
         },
-        None => Auth::Password(match std::env::var("TRANSFERRY_PASSWORD") {
-            Ok(password) => password,
-            Err(_) => rpassword::prompt_password(format!("Password for {username}@{host}: "))?,
+        None => Auth::Password(match secrets {
+            Secrets::Ask => match std::env::var(PASSWORD_VARIABLE) {
+                Ok(password) => password,
+                Err(_) => rpassword::prompt_password(format!("Password for {username}@{host}: "))?,
+            },
+            Secrets::Given { password } => password.with_context(|| {
+                format!(
+                    "signing in to {username}@{host} needs a password, which nobody can enter here; \
+                     use --agent, --identity or an IdentityFile in ~/.ssh/config"
+                )
+            })?,
         }),
     };
-    let config = SftpConfig {
+    Ok(SftpConfig {
         port,
         host,
         username,
@@ -220,8 +270,13 @@ async fn connect(url: &str, cli: &Cli) -> Result<(SftpBackend, RemotePath)> {
         trusted_fingerprint: None,
         replace_fingerprint: None,
         keepalive: Some(SftpConfig::DEFAULT_KEEPALIVE),
-    };
-    let path = RemotePath::parse(&percent_decode(url.path()))?;
+    })
+}
+
+async fn connect(url: &str, sign_in: &SignIn) -> Result<(SftpBackend, RemotePath)> {
+    let url = parse_url(url)?;
+    let config = sftp_config(&url, sign_in, Secrets::Ask)?;
+    let path = remote_path(&url)?;
 
     let backend = match SftpBackend::connect(config.clone()).await {
         Err(Error::UnknownHostKey { fingerprint }) => {

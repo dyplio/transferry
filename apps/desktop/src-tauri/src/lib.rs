@@ -1,4 +1,5 @@
 mod activity;
+mod agents;
 mod edits;
 mod error;
 mod files;
@@ -31,6 +32,7 @@ pub fn run() {
         .manage(Edits::default())
         .setup(|app| {
             app.manage(SettingsStore::load(app.handle()));
+            agents::follow_log(app.handle().clone());
             Ok(())
         });
     // Windows and Linux keep their windows without a menu bar and open the settings with Ctrl+, in the page.

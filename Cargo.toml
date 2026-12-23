@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/transferry-agent-log",
     "crates/transferry-core",
     "crates/transferry-sftp",
     "crates/transferry-testkit",
@@ -17,6 +18,7 @@ license = "Apache-2.0"
 repository = "https://github.com/dyplio/transferry"
 
 [workspace.dependencies]
+transferry-agent-log = { path = "crates/transferry-agent-log", version = "0.1.0" }
 transferry-core = { path = "crates/transferry-core", version = "0.1.0" }
 transferry-sftp = { path = "crates/transferry-sftp", version = "0.1.0" }
 transferry-testkit = { path = "crates/transferry-testkit" }
@@ -26,10 +28,14 @@ anyhow = "1"
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 async-trait = "0.1"
 clap = { version = "4.6", features = ["derive", "env"] }
+dirs = "7"
+jiff = { version = "1", default-features = false, features = ["std"] }
 keyring-core = "1"
 notify-debouncer-mini = "0.8"
 russh = "0.66"
 russh-sftp = "4"
+# Without the default features, because of chrono (RUSTSEC-2026-0543).
+rmcp = { version = "3.17", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
 rpassword = "7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
