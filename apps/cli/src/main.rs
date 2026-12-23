@@ -5,6 +5,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use transferry_core::{Backend, EntryKind, Error, RemotePath};
+use transferry_s3::{S3Backend, S3Config};
 use transferry_sftp::{
     Auth, SftpBackend, SftpConfig, SshHost, agent_socket, default_ssh_config, expand_home, key_needs_passphrase,
     ssh_config_for,
@@ -12,7 +13,9 @@ use transferry_sftp::{
 use transferry_transfer::{OnConflict, Transfer, TransferEvent, Transfers};
 use url::Url;
 
-/// Transfer files over SFTP from the command line.
+/// Transfer files over SFTP and to S3 storage from the command line.
+///
+/// Access keys for `s3://bucket/path` are read from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -24,13 +27,21 @@ struct Cli {
     #[arg(short = 'A', long, global = true, conflicts_with = "identity")]
     agent: bool,
 
+    /// URL of an S3-compatible service, for anything but Amazon S3.
+    #[arg(long, global = true, env = "AWS_ENDPOINT_URL")]
+    endpoint: Option<String>,
+
+    /// Region of the S3 bucket.
+    #[arg(long, global = true, env = "AWS_REGION", default_value = "us-east-1")]
+    region: String,
+
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// List a remote directory, e.g. `transferry ls sftp://user@host/var/www`.
+    /// List a remote directory, e.g. `transferry ls sftp://user@host/var/www` or `transferry ls s3://bucket/photos`.
     Ls { url: String },
     /// Download a remote file.
     Get {
@@ -89,8 +100,8 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-async fn transfer(backend: SftpBackend, transfer: Transfer, resume: bool, label: &str) -> Result<()> {
-    let backend: Arc<dyn Backend> = Arc::new(backend);
+async fn transfer(backend: Box<dyn Backend>, transfer: Transfer, resume: bool, label: &str) -> Result<()> {
+    let backend: Arc<dyn Backend> = Arc::from(backend);
     let (transfers, mut events) = Transfers::new(backend.clone(), 1);
     let on_conflict = if resume {
         OnConflict::Resume
@@ -165,11 +176,40 @@ fn human_size(bytes: u64) -> String {
     }
 }
 
-async fn connect(url: &str, cli: &Cli) -> Result<(SftpBackend, RemotePath)> {
+async fn connect(url: &str, cli: &Cli) -> Result<(Box<dyn Backend>, RemotePath)> {
     let url = Url::parse(url).with_context(|| format!("invalid URL {url}"))?;
-    if url.scheme() != "sftp" {
-        bail!("unsupported scheme {}://, only sftp:// is available yet", url.scheme());
+    match url.scheme() {
+        "sftp" => connect_sftp(&url, cli).await,
+        "s3" => connect_s3(&url, cli).await,
+        scheme => bail!("unsupported scheme {scheme}://, only sftp:// and s3:// are available yet"),
     }
+}
+
+async fn connect_s3(url: &Url, cli: &Cli) -> Result<(Box<dyn Backend>, RemotePath)> {
+    // Without a bucket, `ls s3://` lists all of them.
+    let bucket = url.host_str().filter(|bucket| !bucket.is_empty());
+    let access_key_id = std::env::var("AWS_ACCESS_KEY_ID").context("set AWS_ACCESS_KEY_ID to your access key")?;
+    let config = S3Config {
+        endpoint: cli.endpoint.clone(),
+        region: cli.region.clone(),
+        secret_access_key: match std::env::var("AWS_SECRET_ACCESS_KEY") {
+            Ok(secret) => secret,
+            Err(_) => rpassword::prompt_password(format!("Secret access key for {access_key_id}: "))?,
+        },
+        access_key_id,
+        session_token: std::env::var("AWS_SESSION_TOKEN").ok(),
+        bucket: bucket.map(Into::into),
+        path_style: cli.endpoint.is_some(),
+    };
+    let path = RemotePath::parse(&format!(
+        "/{}{}",
+        bucket.unwrap_or_default(),
+        percent_decode(url.path())
+    ))?;
+    Ok((Box::new(S3Backend::connect(config).await?), path))
+}
+
+async fn connect_sftp(url: &Url, cli: &Cli) -> Result<(Box<dyn Backend>, RemotePath)> {
     let alias = url.host_str().context("the URL needs a host")?;
     // ~/.ssh/config fills in what the URL leaves out, as with `ssh`.
     let ssh_host = match default_ssh_config() {
@@ -249,7 +289,7 @@ async fn connect(url: &str, cli: &Cli) -> Result<(SftpBackend, RemotePath)> {
         }
         result => result?,
     };
-    Ok((backend, path))
+    Ok((Box::new(backend), path))
 }
 
 fn confirm_new_host(host: &str, fingerprint: &str) -> Result<bool> {

@@ -20,6 +20,7 @@ Tauri 2 desktop app (React + TypeScript + Tailwind) and a CLI.
 
 - Rust: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`
 - Conformance: `docker compose -f docker/compose.yml up -d`, then `TRANSFERRY_TEST_SFTP=1 cargo test -p transferry-sftp`
+  or `TRANSFERRY_TEST_S3=1 cargo test -p transferry-s3`
 - Frontend (in `apps/desktop`): `npm run check`, `npm run types:check`, `npm run build`
 - Desktop app: `cd apps/desktop && npm run tauri dev`
 

@@ -52,7 +52,7 @@ See `crates/transferry-sftp` for a complete example.
 
 ## 3. Add a test server
 
-Add a service to `docker/compose.yml` (e.g. `vsftpd` for FTP, `minio` for S3) and a job to
+Add a service to `docker/compose.yml` (e.g. `vsftpd` for FTP) and a job to
 `.github/workflows/ci.yml` that runs your conformance test against it.
 
 ## 4. Pass the conformance suite
