@@ -31,6 +31,8 @@ cd apps/desktop && npm install && npm run tauri dev
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
    cd apps/desktop && npm run check && npm run types:check
+   npx playwright install chromium # once
+   npm run test:ui
    ```
 
 5. Open a pull request and fill in the template.
