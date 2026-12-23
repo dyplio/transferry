@@ -152,6 +152,16 @@ export function SettingsWindow() {
                   onChange={(concurrentTransfers) => void change({ concurrentTransfers })}
                 />
               </Row>
+              <Row
+                label="Ask before uploading dropped files"
+                sub="Shows the server and folder before files dropped onto the server side are uploaded."
+              >
+                <Switch
+                  label="Ask before uploading dropped files"
+                  checked={settings.confirmDroppedUploads}
+                  onChange={(confirmDroppedUploads) => void change({ confirmDroppedUploads })}
+                />
+              </Row>
             </Group>
             <Group
               title="Bandwidth"
@@ -271,6 +281,33 @@ function SmallButton({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElem
       {...props}
     >
       {children}
+    </button>
+  );
+}
+
+function Switch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`relative h-5.5 w-9.5 shrink-0 rounded-full transition-colors ${checked ? "bg-(--accent)" : "bg-(--line)"}`}
+    >
+      <span
+        className={`absolute top-0.5 left-0.5 size-4.5 rounded-full bg-white shadow transition-transform ${
+          checked ? "translate-x-4" : ""
+        }`}
+      />
     </button>
   );
 }

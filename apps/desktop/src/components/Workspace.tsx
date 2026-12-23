@@ -28,6 +28,7 @@ import {
 import { chooseLocalFolder, LocalPlaces } from "./LocalPlaces";
 import { isMac, isShortcut, sidebarShortcut, TRAFFIC_LIGHT_INSET } from "./layout";
 import { Splitter } from "./Splitter";
+import { type PendingUpload, UploadDialog } from "./UploadDialog";
 
 const thisComputer = isMac ? "This Mac" : navigator.userAgent.includes("Windows") ? "This PC" : "This computer";
 const shortcuts = isMac
@@ -77,6 +78,7 @@ export function Workspace({
   const panesRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState("");
   const [conflict, setConflict] = useState<PendingConflict | null>(null);
+  const [pendingUpload, setPendingUpload] = useState<PendingUpload | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ pane: PaneId; onEntry: boolean; x: number; y: number } | null>(null);
 
@@ -165,6 +167,31 @@ export function Workspace({
     const clashes = localPaths.map(localName).filter((name) => existing.has(name));
     const choice = clashes.length > 0 ? await askAboutConflicts(clashes, path) : "overwrite";
     if (choice) await report(api.upload(session.id, localPaths, path, choice));
+  }
+
+  /** Like `upload`, but asks first unless the user turned that off: a drop is easy to make by mistake. */
+  async function uploadDropped(entries: DirEntry[]) {
+    if (!remote.listing || entries.length === 0) return;
+    // Read at the drop, so a change in the settings window holds without this window listening for it.
+    const settings = await api.getSettings().catch(() => null);
+    if (settings?.confirmDroppedUploads !== false) {
+      const destination = remote.listing.path;
+      const answer = await new Promise<{ dontAskAgain: boolean } | null>((resolve) =>
+        setPendingUpload({
+          entries,
+          destination,
+          resolve: (choice) => {
+            setPendingUpload(null);
+            resolve(choice);
+          },
+        }),
+      );
+      if (!answer) return;
+      if (answer.dontAskAgain && settings) {
+        await report(api.updateSettings({ ...settings, confirmDroppedUploads: false }));
+      }
+    }
+    await upload(entries.map((entry) => entry.path));
   }
 
   /** Into the folder the local pane shows, or the Downloads folder when `toLocalPane` is false. */
@@ -284,14 +311,16 @@ export function Workspace({
 
   const fileDropOver = useFileDrop((paths, pane) => {
     if (!active) return;
-    if (pane === "remote" || (pane === null && !showLocal)) void upload(paths);
+    if (pane === "remote" || (pane === null && !showLocal)) {
+      void report(api.describeLocalPaths(paths).then(uploadDropped));
+    }
   });
   const paneDrag = usePaneDrag((entries, from, to, folder) => {
     if (from === to) {
       if (folder) files.move(from, entries, folder);
       return;
     }
-    if (from === "local" && to === "remote") void upload(entries.map((entry) => entry.path));
+    if (from === "local" && to === "remote") void uploadDropped(entries);
     if (from === "remote" && to === "local") void download(entries, true);
   });
   const isTarget = (pane: PaneId) =>
@@ -541,6 +570,7 @@ export function Workspace({
             : plural(paneDrag.drag.entries.length, "item")}
         </div>
       )}
+      {pendingUpload && <UploadDialog upload={pendingUpload} server={title} account={session.label} />}
       {conflict && <ConflictDialog conflict={conflict} />}
       {files.dialogs}
       {menu && (
