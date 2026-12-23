@@ -21,7 +21,7 @@ are debounced by 500 ms. A save is noticed by comparing the copy's size and modi
 in when it last matched the server.
 
 Before each upload the app compares the server's size and modification time with the state it recorded when it
-downloaded or last uploaded the file. If they differ, the save is not uploaded and the activity log says why.
+downloaded or last uploaded the file. If they differ, the save is not uploaded: the app asks whether to replace the server's copy, keep both as they are (the next save asks again), or open the server's version while keeping the edited copy on disk. It never decides alone.
 Uploads go through the transfer queue like any other, so they show in the transfer list, obey the bandwidth limit and
 can be retried. A save during an upload is uploaded once that upload is done.
 
@@ -35,5 +35,5 @@ Everything here uses the `Backend` trait (`stat` and the transfer queue), so it 
 - Size and modification time can miss a change that keeps both, for example on a server with a coarse clock. A
   checksum would need a capability most protocols lack, so this is accepted.
 - Copies kept after a failed upload stay in the cache folder until someone deletes them.
-- A dialog that lets people choose what to do with a conflict, a list of open files and the choice of app follow
-  separately.
+- Disconnecting asks while files are open, because later saves would no longer be uploaded.
+- The choice of app follows separately.

@@ -1,15 +1,16 @@
 import { open as pickFiles } from "@tauri-apps/plugin-dialog";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Directory, useDirectory } from "../hooks/useDirectory";
 import { type PaneId, useFileDrop, usePaneDrag } from "../hooks/useDragAndDrop";
 import { type PaneOperations, type Removal, useFileOperations } from "../hooks/useFileOperations";
 import { usePersistentState } from "../hooks/usePersistentState";
 import { useFinishedTransfers } from "../hooks/useTransfers";
-import { api, type Crumb, type DirEntry, errorMessage, isCommandError, type Session } from "../lib/api";
+import { api, type Crumb, type DirEntry, type EditInfo, errorMessage, isCommandError, type Session } from "../lib/api";
 import { localName, localParent, plural, remoteCrumbs, remoteParent } from "../lib/format";
 import { type Folders, lastFolders, rememberLocalFolder, rememberRemoteFolder } from "../lib/lastFolders";
 import { ConflictDialog, type PendingConflict } from "./ConflictDialog";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { EditsButton } from "./EditsButton";
 import { FilePane, type PaneCommand } from "./FilePane";
 import {
   ActivityIcon,
@@ -56,6 +57,8 @@ interface Props {
   tabBar?: ReactNode;
   /** Opens a server folder in a new tab, next to the local folder this tab shows. */
   onOpenInNewTab: (folders: Folders) => void;
+  /** This connection's files open in other apps. */
+  edits: EditInfo[];
 }
 
 export function Workspace({
@@ -70,6 +73,7 @@ export function Workspace({
   onFolders,
   tabBar,
   onOpenInNewTab,
+  edits,
 }: Props) {
   const [showLocal, setShowLocal] = useState(false);
   // In percent of the width both panes share.
@@ -187,6 +191,7 @@ export function Workspace({
     void report(api.openRemoteFile(session.id, file.path));
   }
 
+  const editing = useMemo(() => new Set(edits.map((edit) => edit.remote)), [edits]);
   const selectedRemote = (remote.listing?.entries ?? []).filter((entry) => remoteSelection.has(entry.path));
   const selectedLocal = (local.listing?.entries ?? []).filter((entry) => localSelection.has(entry.path));
 
@@ -500,6 +505,8 @@ export function Workspace({
             onContextMenu={openMenu("remote")}
             onCommand={(command) => runCommand("remote", command)}
             onOpenInNewTab={(path) => onOpenInNewTab({ remote: path, local: localPath })}
+            editing={editing}
+            statusAction={edits.length > 0 ? <EditsButton edits={edits} /> : undefined}
           />
         </div>
       </div>

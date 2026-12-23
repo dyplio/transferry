@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { BottomPanel } from "./components/BottomPanel";
 import { DisconnectDialog } from "./components/DisconnectDialog";
+import { EditConflictDialog } from "./components/EditConflictDialog";
 import { isMac, isShortcut } from "./components/layout";
 import { ConnectPopover, NEW_SERVER, ServerManager, ServerSheet } from "./components/ServerManager";
 import { Sidebar } from "./components/Sidebar";
 import { TabBar, type TabInfo } from "./components/TabBar";
 import { Workspace } from "./components/Workspace";
 import { useActivity } from "./hooks/useActivity";
+import { useEdits } from "./hooks/useEdits";
 import { usePersistentState } from "./hooks/usePersistentState";
 import { useServers } from "./hooks/useServers";
 import { useTransfers } from "./hooks/useTransfers";
@@ -47,8 +49,8 @@ export function App() {
   /** The folders each tab shows, by session id: they name the tabs, and new tabs start there. */
   const [folders, setFolders] = useState<Record<number, Folders>>({});
   const [tabError, setTabError] = useState<string | null>(null);
-  /** The last tab of a connection that still transfers, waiting for the user to confirm closing it. */
-  const [closing, setClosing] = useState<OpenConnection | null>(null);
+  /** A connection waiting for the user to confirm disconnecting, which would stop transfers or edits. */
+  const [closing, setClosing] = useState<{ connection: OpenConnection; lastTab: boolean } | null>(null);
   const [managerSelection, setManagerSelection] = useState<string | null>(null);
   // A new object for every request, so asking again for the same server connects again.
   const [managerRequest, setManagerRequest] = useState<{ serverId: string } | null>(null);
@@ -57,6 +59,9 @@ export function App() {
   const [sheet, setSheet] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = usePersistentState("layout.sidebarOpen", true);
   const transfers = useTransfers();
+  const edits = useEdits();
+  const editsOf = (connectionId: number) => edits.filter((edit) => edit.connectionId === connectionId);
+  const conflict = edits.find((edit) => edit.state === "conflict");
   const mainRef = useRef<HTMLElement>(null);
   const activity = useActivity();
   const [showActivity, setShowActivity] = useState(false);
@@ -194,8 +199,9 @@ export function App() {
     const connection = connections.find((candidate) => candidate.id === connectionId);
     if (!connection) return;
     if (connection.tabs.length === 1) {
-      if (transfers.unfinished(connectionId) > 0) setClosing(connection);
-      else void disconnect(connectionId);
+      if (transfers.unfinished(connectionId) > 0 || editsOf(connectionId).length > 0) {
+        setClosing({ connection, lastTab: true });
+      } else void disconnect(connectionId);
       return;
     }
     const index = connection.tabs.findIndex((tab) => tab.session.id === sessionId);
@@ -234,6 +240,13 @@ export function App() {
     forgetServerFolders(id);
   }
 
+  /** Disconnect from the sidebar asks only while files are open in other apps, whose saves would be lost. */
+  function requestDisconnect(connectionId: number) {
+    const connection = connections.find((candidate) => candidate.id === connectionId);
+    if (connection && editsOf(connectionId).length > 0) setClosing({ connection, lastTab: false });
+    else void disconnect(connectionId);
+  }
+
   async function disconnect(connectionId: number) {
     const remaining = connections.filter((connection) => connection.id !== connectionId);
     setConnections(remaining);
@@ -260,7 +273,7 @@ export function App() {
           activeId={activeId}
           servers={servers.servers}
           onActivate={setActiveId}
-          onDisconnect={(connectionId) => void disconnect(connectionId)}
+          onDisconnect={requestDisconnect}
           onNewTab={(connectionId) => void openTab(connectionId)}
           connectingId={pending?.shown === false ? pending.serverId : null}
           onConnectTo={connectFromSidebar}
@@ -298,6 +311,7 @@ export function App() {
               onFolders={(shown) => setFolders((current) => ({ ...current, [session.id]: shown }))}
               tabBar={tabBar}
               onOpenInNewTab={(start) => void openTab(connection.id, start)}
+              edits={editsOf(connection.id)}
             />
           ));
         })}
@@ -361,13 +375,26 @@ export function App() {
 
       {closing && (
         <DisconnectDialog
-          server={closing.title}
-          transfers={transfers.unfinished(closing.id)}
+          server={closing.connection.title}
+          lastTab={closing.lastTab}
+          transfers={closing.lastTab ? transfers.unfinished(closing.connection.id) : 0}
+          edits={editsOf(closing.connection.id)}
           onDisconnect={() => {
             setClosing(null);
-            void disconnect(closing.id);
+            void disconnect(closing.connection.id);
           }}
           onCancel={() => setClosing(null)}
+        />
+      )}
+
+      {conflict && !closing && (
+        <EditConflictDialog
+          key={conflict.id}
+          edit={conflict}
+          server={connections.find((connection) => connection.id === conflict.connectionId)?.title ?? "the server"}
+          onResolve={(resolution) =>
+            void api.resolveEditConflict(conflict.id, resolution).catch((caught) => setTabError(errorMessage(caught)))
+          }
         />
       )}
 
