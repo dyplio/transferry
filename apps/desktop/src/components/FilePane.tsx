@@ -261,7 +261,7 @@ export function FilePane({
   return (
     <div
       data-pane={pane}
-      className={`glass @container flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl transition-shadow ${
+      className={`glass @container flex min-h-0 flex-1 flex-col overflow-hidden rounded-(--radius-panel) transition-shadow ${
         highlighted ? "ring-2 ring-(--accent)" : ""
       }`}
     >
@@ -294,7 +294,7 @@ export function FilePane({
         className={`min-h-0 flex-1 overflow-y-auto px-1.5 py-1 outline-none ${loading ? "opacity-60" : ""}`}
       >
         {error ? (
-          <p className="m-3 rounded-lg bg-red-500/10 p-3 text-sm wrap-anywhere text-(--danger)">{error}</p>
+          <p className="m-3 rounded-lg bg-(--danger-soft) p-3 text-sm wrap-anywhere text-(--danger)">{error}</p>
         ) : listing && visible.length === 0 ? (
           <p className="p-6 text-center text-sm text-(--muted)">
             {needle ? "No files match the filter." : "This folder is empty."}
@@ -325,8 +325,8 @@ export function FilePane({
                     onContextMenu(entry, event.clientX, event.clientY);
                   }}
                   onDoubleClick={(event) => open(entry, isMac ? event.metaKey : event.ctrlKey)}
-                  className={`grid h-[30px] shrink-0 items-center gap-3 rounded-lg px-3 text-[13px] ${gridColumns} ${
-                    selected ? "bg-(--accent) text-white" : "hover:bg-(--hover)"
+                  className={`grid h-[30px] shrink-0 items-center gap-3 rounded-(--radius-row) px-3 text-[13px] ${gridColumns} ${
+                    selected ? "bg-(--selection) text-(--on-selection)" : "hover:bg-(--hover)"
                   } ${dropTarget ? "ring-2 ring-(--accent) ring-inset" : ""}`}
                   style={columns}
                 >
@@ -361,7 +361,7 @@ export function FilePane({
 
       {dropHint && (
         <div
-          className={`mx-3 mb-3 rounded-[10px] border-[1.5px] border-dashed p-2.5 text-center text-xs transition-colors ${
+          className={`mx-3 mb-3 rounded-(--radius-item) border-[1.5px] border-dashed p-2.5 text-center text-xs transition-colors ${
             highlighted
               ? "border-(--accent) bg-(--accent-soft) text-(--text)"
               : "border-(--accent)/45 bg-(--accent-soft)/40 text-(--muted)"

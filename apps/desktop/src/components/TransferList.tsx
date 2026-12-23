@@ -58,7 +58,7 @@ export function TransferList({
   return (
     <section
       aria-labelledby="transfers-title"
-      className={`glass flex flex-col rounded-2xl px-4 pt-3 pb-2 ${className}`}
+      className={`glass flex flex-col rounded-(--radius-panel) px-4 pt-3 pb-2 ${className}`}
     >
       <div className="mb-1.5 flex items-center gap-2.5">
         <h2 id="transfers-title" className="text-[13px] font-semibold">
@@ -233,7 +233,7 @@ function TransferRow({
           onClick={() => onCancel(item)}
           title="Cancel"
           aria-label={`Cancel ${item.name}`}
-          className="grid size-[22px] place-items-center rounded-full text-(--muted) hover:bg-(--hover) hover:text-(--danger)"
+          className="grid size-[22px] place-items-center rounded-(--radius-control) text-(--muted) hover:bg-(--hover) hover:text-(--danger)"
         >
           <CloseIcon size={12} />
         </button>

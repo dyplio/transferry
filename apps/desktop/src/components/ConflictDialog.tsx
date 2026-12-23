@@ -24,7 +24,7 @@ export function ConflictDialog({ conflict }: { conflict: PendingConflict }) {
         aria-labelledby="conflict-title"
         aria-describedby="conflict-description"
         onKeyDown={(event) => event.key === "Escape" && resolve(null)}
-        className="card flex w-[380px] flex-col gap-3 rounded-[20px] p-[22px]"
+        className="card flex w-[380px] flex-col gap-3 rounded-(--radius-dialog) p-[22px]"
       >
         <h2 id="conflict-title" className="text-[17px] font-semibold">
           {names.length === 1 ? `Replace “${names[0]}”?` : `Replace ${plural(names.length, "existing file")}?`}
@@ -34,7 +34,7 @@ export function ConflictDialog({ conflict }: { conflict: PendingConflict }) {
           {names.length === 1 ? "exists" : "exist"} in <strong className="text-(--text)">{destination}</strong>.
         </p>
         {names.length > 1 && (
-          <ul className="rounded-[10px] bg-(--hover) px-3 py-2 text-xs">
+          <ul className="rounded-(--radius-item) bg-(--hover) px-3 py-2 text-xs">
             {names.slice(0, SHOWN_NAMES).map((name) => (
               <li key={name} className="truncate">
                 {name}
@@ -60,7 +60,7 @@ export function ConflictDialog({ conflict }: { conflict: PendingConflict }) {
           <button
             type="button"
             onClick={() => resolve("overwrite")}
-            className="pill h-[30px] bg-(--accent) text-white hover:bg-(--accent-hover)"
+            className="pill h-[30px] bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)"
           >
             Replace
           </button>

@@ -247,7 +247,7 @@ export function App() {
   }
 
   return (
-    <div className="flex h-full gap-2.5 p-2.5">
+    <div className="flex h-full gap-(--gap) p-(--gap)">
       {!managerShown && sidebarOpen && (
         <Sidebar
           connections={connections.map(({ id, serverId, title, label, tabs }) => ({
@@ -272,7 +272,7 @@ export function App() {
 
       {/* Workspaces stay mounted while hidden, so switching back keeps folders and selection. Transfers and the
           activity log are the window's, below whichever workspace is shown. */}
-      <main ref={mainRef} hidden={managerShown} className="flex min-w-0 flex-1 flex-col gap-2.5 [&[hidden]]:hidden">
+      <main ref={mainRef} hidden={managerShown} className="flex min-w-0 flex-1 flex-col gap-(--gap) [&[hidden]]:hidden">
         {connections.flatMap((connection) => {
           const tabBar = connection.tabs.length > 1 && (
             <TabBar
@@ -302,7 +302,7 @@ export function App() {
           ));
         })}
         {tabError && (
-          <div role="alert" className="glass flex items-center gap-3 rounded-2xl px-4 py-2.5 text-[13px]">
+          <div role="alert" className="glass flex items-center gap-3 rounded-(--radius-panel) px-4 py-2.5 text-[13px]">
             <span className="flex-1 wrap-anywhere text-(--danger)">{tabError}</span>
             <button
               type="button"

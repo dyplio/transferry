@@ -90,7 +90,7 @@ export function LocalPlaces({ current, onOpen, onError }: Props) {
         aria-expanded={menu !== null}
         title={`Open a folder (${chooseFolderShortcut})`}
         onClick={toggle}
-        className="pill glass w-12 shrink-0 justify-center gap-0.5 p-0"
+        className="pill control w-12 shrink-0 justify-center gap-0.5 p-0"
       >
         <FolderIcon size={16} />
         <ChevronDownIcon size={12} className="text-(--muted)" />
