@@ -27,4 +27,5 @@ Especially relevant are issues that could:
 - leak credentials, private keys or file contents (including through logs),
 - bypass host key verification or allow man-in-the-middle attacks,
 - let a malicious server write outside the chosen download directory (path traversal),
+- let an AI agent reach anything outside the folders shared with `transferry mcp`,
 - execute code through crafted file names or server responses.
