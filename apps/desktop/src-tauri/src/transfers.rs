@@ -252,7 +252,11 @@ pub fn forward_events(
             for event in batch.drain(..) {
                 if event.is_final() {
                     let finished = matches!(event, TransferEvent::Finished { .. });
-                    crate::edits::transfer_ended(&app, connection_id, event.id(), finished);
+                    let failure = match &event {
+                        TransferEvent::Failed { error, .. } => Some(error.to_string()),
+                        _ => None,
+                    };
+                    crate::edits::transfer_ended(&app, connection_id, event.id(), finished, failure);
                 }
                 let update = TransferUpdate::new(connection_id, event);
                 if let Some(event) = activity(&mut running, &update) {
