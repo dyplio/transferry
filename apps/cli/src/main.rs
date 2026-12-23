@@ -9,7 +9,7 @@ use transferry_sftp::{
     Auth, SftpBackend, SftpConfig, SshHost, agent_socket, default_ssh_config, expand_home, key_needs_passphrase,
     ssh_config_for,
 };
-use transferry_transfer::{OnConflict, Transfer, TransferEvent, Transfers};
+use transferry_transfer::{ItemOutcome, OnConflict, Transfer, TransferEvent, Transfers};
 use url::Url;
 
 /// Transfer files over SFTP from the command line.
@@ -32,18 +32,26 @@ struct Cli {
 enum Command {
     /// List a remote directory, e.g. `transferry ls sftp://user@host/var/www`.
     Ls { url: String },
-    /// Download a remote file.
+    /// Download a remote file or, with `-r`, a folder.
     Get {
         url: String,
+        /// Where to save it, the name in the current folder if left out.
         local: Option<PathBuf>,
+        /// Download a folder with everything inside it, except symlinks. Merges it into `local` if that exists.
+        #[arg(short, long)]
+        recursive: bool,
         /// Resume a partial download instead of starting over.
         #[arg(short = 'c', long = "continue")]
         resume: bool,
     },
-    /// Upload a local file.
+    /// Upload a local file or, with `-r`, a folder.
     Put {
         local: PathBuf,
+        /// Where to put it, including the name.
         url: String,
+        /// Upload a folder with everything inside it, except symlinks. Merges it into the one at `url` if that exists.
+        #[arg(short, long)]
+        recursive: bool,
         /// Resume a partial upload instead of starting over.
         #[arg(short = 'c', long = "continue")]
         resume: bool,
@@ -67,37 +75,53 @@ async fn main() -> Result<()> {
             }
             backend.close().await?;
         }
-        Command::Get { url, local, resume } => {
+        Command::Get {
+            url,
+            local,
+            recursive,
+            resume,
+        } => {
             let (backend, remote) = connect(url, &cli).await?;
             let local = match local {
                 Some(local) => local.clone(),
-                None => PathBuf::from(remote.file_name().context("the URL must point to a file")?),
+                None => PathBuf::from(remote.file_name().context("the URL must point to a file or folder")?),
             };
-            let label = format!("{remote} -> {}", local.display());
-            transfer(backend, Transfer::Download { remote, local }, *resume, &label).await?;
+            transfer(backend, Transfer::Download { remote, local }, *recursive, *resume).await?;
         }
-        Command::Put { local, url, resume } => {
+        Command::Put {
+            local,
+            url,
+            recursive,
+            resume,
+        } => {
             let (backend, remote) = connect(url, &cli).await?;
-            let label = format!("{} -> {remote}", local.display());
             let upload = Transfer::Upload {
                 local: local.clone(),
                 remote,
             };
-            transfer(backend, upload, *resume, &label).await?;
+            transfer(backend, upload, *recursive, *resume).await?;
         }
     }
     Ok(())
 }
 
-async fn transfer(backend: SftpBackend, transfer: Transfer, resume: bool, label: &str) -> Result<()> {
+/// How many files of a folder are transferred at once.
+const CONCURRENCY: usize = 3;
+
+async fn transfer(backend: SftpBackend, transfer: Transfer, recursive: bool, resume: bool) -> Result<()> {
+    let label = &label(&transfer);
     let backend: Arc<dyn Backend> = Arc::new(backend);
-    let (transfers, mut events) = Transfers::new(backend.clone(), 1);
+    let (transfers, mut events) = Transfers::new(backend.clone(), CONCURRENCY);
     let on_conflict = if resume {
         OnConflict::Resume
     } else {
         OnConflict::Overwrite
     };
-    transfers.enqueue(transfer, on_conflict, None);
+    if recursive {
+        transfers.enqueue_recursive(transfer, on_conflict, None);
+    } else {
+        transfers.enqueue(transfer, on_conflict, None);
+    }
 
     let show_progress = std::io::stderr().is_terminal();
     let result = loop {
@@ -117,6 +141,24 @@ async fn transfer(backend: SftpBackend, transfer: Transfer, resume: bool, label:
                     eprint!("\r{label}  {}", progress(offset, total));
                 }
             }
+            TransferEvent::Item { item, outcome, .. } => {
+                if show_progress {
+                    eprint!("\r\x1b[2K");
+                }
+                let item = self::label(&item);
+                match outcome {
+                    ItemOutcome::Finished { transferred } => println!("{item} ({transferred} bytes)"),
+                    ItemOutcome::Skipped => eprintln!("skipped {item}: it already exists"),
+                    ItemOutcome::NotAFile => eprintln!("skipped {item}: not a regular file or folder"),
+                    ItemOutcome::Failed(error) => eprintln!("failed {item}: {error}"),
+                }
+            }
+            TransferEvent::Incomplete { failed, .. } => {
+                if show_progress {
+                    eprint!("\r\x1b[2K");
+                }
+                break Err(anyhow::anyhow!("not everything was transferred: {failed} failed"));
+            }
             TransferEvent::Finished { transferred, .. } => {
                 if show_progress {
                     eprint!("\r\x1b[2K");
@@ -129,13 +171,23 @@ async fn transfer(backend: SftpBackend, transfer: Transfer, resume: bool, label:
                 if show_progress {
                     eprintln!();
                 }
-                break Err(error.into());
+                break Err(match error {
+                    Error::Unsupported(what) if !recursive => anyhow::anyhow!("{what} needs -r"),
+                    error => error.into(),
+                });
             }
             TransferEvent::Cancelled { .. } => break Err(anyhow::anyhow!("the transfer was cancelled")),
         }
     };
     backend.close().await?;
     result
+}
+
+fn label(transfer: &Transfer) -> String {
+    match transfer {
+        Transfer::Upload { local, remote } => format!("{} -> {remote}", local.display()),
+        Transfer::Download { remote, local } => format!("{remote} -> {}", local.display()),
+    }
 }
 
 fn progress(transferred: u64, total: Option<u64>) -> String {
