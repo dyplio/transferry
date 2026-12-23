@@ -254,7 +254,9 @@ pub fn forward_events(
                     let finished = matches!(event, TransferEvent::Finished { .. });
                     crate::edits::transfer_ended(&app, connection_id, event.id(), finished);
                 }
-                let update = TransferUpdate::new(connection_id, event);
+                let Some(update) = TransferUpdate::new(connection_id, event) else {
+                    continue;
+                };
                 if let Some(event) = activity(&mut running, &update) {
                     let event = event.connection(&connection);
                     if matches!(update.change, Change::Cancelled) {
@@ -401,7 +403,8 @@ enum Change {
 }
 
 impl TransferUpdate {
-    fn new(connection_id: ConnectionId, event: TransferEvent) -> Self {
+    /// `None` for an entry inside a folder: the list shows a folder as one transfer.
+    fn new(connection_id: ConnectionId, event: TransferEvent) -> Option<Self> {
         let id = event.id();
         let change = match event {
             TransferEvent::Queued { transfer, size, .. } => match transfer {
@@ -422,18 +425,22 @@ impl TransferUpdate {
             },
             TransferEvent::Started { offset, total, .. } => Change::Started { offset, total },
             TransferEvent::Progress { transferred, total, .. } => Change::Progress { transferred, total },
+            TransferEvent::Item { .. } => return None,
             TransferEvent::Finished { transferred, .. } => Change::Finished { transferred },
+            TransferEvent::Incomplete { failed, .. } => Change::Failed {
+                error: CommandError::other(format!("Not everything was transferred: {failed} failed")),
+            },
             TransferEvent::Skipped { .. } => Change::Skipped,
             TransferEvent::Failed { error, .. } => Change::Failed { error: error.into() },
             TransferEvent::Cancelled { .. } => Change::Cancelled,
             TransferEvent::Paused { transferred, .. } => Change::Paused { transferred },
             TransferEvent::Resumed { .. } => Change::Resumed,
         };
-        Self {
+        Some(Self {
             connection_id,
             id,
             change,
-        }
+        })
     }
 }
 
