@@ -58,7 +58,7 @@ export function BottomPanel({
         onReset={() => setHeight(DEFAULT_HEIGHT)}
         className="-my-2.5 h-2.5"
       />
-      <div className="flex shrink-0 gap-2.5" style={{ height: Math.min(height, max) }}>
+      <div className="flex shrink-0 gap-(--gap)" style={{ height: Math.min(height, max) }}>
         <TransferList
           className="min-w-0 flex-1"
           items={transfers.items}

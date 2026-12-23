@@ -73,7 +73,7 @@ export function ContextMenu({ x, y, items, onClose, anchor }: Props) {
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onContextMenu={(event) => event.preventDefault()}
-      className="card fixed z-40 outline-none flex min-w-[200px] flex-col rounded-xl p-1 text-[13px]"
+      className="card fixed z-40 outline-none flex min-w-[200px] flex-col rounded-(--radius-group) p-1 text-[13px]"
       style={position}
     >
       {items.map((item, index) =>
@@ -92,7 +92,7 @@ export function ContextMenu({ x, y, items, onClose, anchor }: Props) {
               onClose();
               item.onSelect();
             }}
-            className={`flex h-7 items-center justify-between gap-6 rounded-md px-2.5 text-left outline-none enabled:focus:bg-(--accent) enabled:focus:text-white disabled:text-(--faint) ${
+            className={`flex h-7 items-center justify-between gap-6 rounded-md px-2.5 text-left outline-none enabled:focus:bg-(--selection) enabled:focus:text-(--on-selection) disabled:text-(--faint) ${
               item.danger ? "text-(--danger)" : ""
             }`}
           >

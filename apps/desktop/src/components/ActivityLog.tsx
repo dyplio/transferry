@@ -42,20 +42,20 @@ export function ActivityLog({ entries, onClear, onClose, className = "" }: Props
   return (
     <section
       aria-labelledby="activity-title"
-      className={`glass flex min-h-0 flex-col rounded-2xl pt-3 pb-2 ${className}`}
+      className={`glass flex min-h-0 flex-col rounded-(--radius-panel) pt-3 pb-2 ${className}`}
     >
       <div className="mb-1.5 flex items-center gap-2.5 px-4">
         <h2 id="activity-title" className="text-[13px] font-semibold">
           Activity
         </h2>
-        <fieldset aria-label="Show" className="flex rounded-full bg-(--hover) p-0.5 text-xs">
+        <fieldset aria-label="Show" className="flex rounded-(--radius-control) bg-(--hover) p-0.5 text-xs">
           {(["all", "problems"] as const).map((value) => (
             <button
               key={value}
               type="button"
               aria-pressed={filter === value}
               onClick={() => setFilter(value)}
-              className={`h-[22px] rounded-full px-2.5 ${filter === value ? "bg-(--glass-bg) font-medium shadow-sm" : "text-(--muted)"}`}
+              className={`h-[22px] rounded-(--radius-control) px-2.5 ${filter === value ? "bg-(--glass-bg) font-medium shadow-sm" : "text-(--muted)"}`}
             >
               {value === "all" ? "All" : `Problems${problems.length > 0 ? ` (${problems.length})` : ""}`}
             </button>

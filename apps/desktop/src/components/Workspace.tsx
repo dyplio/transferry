@@ -355,7 +355,7 @@ export function Workspace({
     <section
       aria-label={title}
       hidden={!active}
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 [&[hidden]]:hidden"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-(--gap) [&[hidden]]:hidden"
     >
       {/* Actions for the whole connection; each pane shows its own path below. */}
       <div data-tauri-drag-region className="flex shrink-0 items-center gap-2">
@@ -363,7 +363,7 @@ export function Workspace({
         <h1 data-tauri-drag-region className="min-w-0 flex-1 truncate px-1.5 text-[15px] font-semibold">
           {title}
         </h1>
-        <label className="glass flex h-9 w-[180px] min-w-[110px] items-center gap-1.5 rounded-full px-3">
+        <label className="control flex h-9 w-[180px] min-w-[110px] items-center gap-1.5 rounded-(--radius-control) px-3">
           <SearchIcon size={15} className="shrink-0 text-(--muted)" />
           <input
             aria-label="Filter files"
@@ -393,11 +393,11 @@ export function Workspace({
           aria-label="New folder"
           title={`New folder (${shortcuts.newFolder})`}
           onClick={() => files.newFolder("remote")}
-          className="pill glass w-8 shrink-0 justify-center p-0"
+          className="pill control w-8 shrink-0 justify-center p-0"
         >
           <NewFolderIcon size={17} />
         </button>
-        <button type="button" onClick={() => void chooseFilesToUpload()} className="pill glass shrink-0">
+        <button type="button" onClick={() => void chooseFilesToUpload()} className="pill control shrink-0">
           <UploadIcon />
           Upload
         </button>
@@ -406,7 +406,7 @@ export function Workspace({
           disabled={selectedRemote.length === 0}
           title="Save to your download folder"
           onClick={() => void download(selectedRemote, false)}
-          className="pill shrink-0 bg-(--accent) text-white shadow-[0_6px_16px_rgb(3_105_161/0.35)] hover:bg-(--accent-hover) disabled:opacity-40 disabled:shadow-none"
+          className="pill shrink-0 bg-(--accent) text-(--on-accent) shadow-(--accent-shadow) hover:bg-(--accent-hover) disabled:opacity-40 disabled:shadow-none"
         >
           <DownloadIcon />
           {selectedRemote.length > 1 ? `Download ${plural(selectedRemote.length, "item")}` : "Download"}
@@ -417,7 +417,7 @@ export function Workspace({
       <div ref={panesRef} className="flex min-h-0 flex-1">
         {showLocal && (
           <>
-            <div className="flex min-w-[220px] flex-col gap-2.5" style={{ flex: `${localShare} 1 0` }}>
+            <div className="flex min-w-[220px] flex-col gap-(--gap)" style={{ flex: `${localShare} 1 0` }}>
               <div data-tauri-drag-region className="flex items-center gap-2">
                 <HistoryButtons directory={local} />
                 <LocalPlaces current={localPath} onOpen={local.open} onError={setNotice} />
@@ -458,7 +458,7 @@ export function Workspace({
                 title="Upload selection"
                 disabled={selectedLocal.length === 0}
                 onClick={() => void upload(selectedLocal.map((entry) => entry.path))}
-                className="pill glass relative w-[34px] justify-center p-0 text-(--accent) disabled:opacity-40"
+                className="pill control relative w-[34px] justify-center p-0 text-(--accent) disabled:opacity-40"
               >
                 <ArrowRightIcon />
               </button>
@@ -468,7 +468,7 @@ export function Workspace({
                 title="Download selection"
                 disabled={selectedRemote.length === 0}
                 onClick={() => void download(selectedRemote, true)}
-                className="pill glass relative w-[34px] justify-center p-0 text-(--accent) disabled:opacity-40"
+                className="pill control relative w-[34px] justify-center p-0 text-(--accent) disabled:opacity-40"
               >
                 <ArrowLeftIcon />
               </button>
@@ -478,7 +478,7 @@ export function Workspace({
         )}
 
         <div
-          className="flex min-w-[220px] flex-col gap-2.5"
+          className="flex min-w-[220px] flex-col gap-(--gap)"
           style={{ flex: `${showLocal ? 100 - localShare : 100} 1 0` }}
         >
           <div data-tauri-drag-region className="flex items-center gap-2">
@@ -505,7 +505,7 @@ export function Workspace({
       </div>
 
       {files.busy && (
-        <div className="glass flex items-center gap-3 rounded-2xl px-4 py-2.5 text-[13px] text-(--muted)">
+        <div className="glass flex items-center gap-3 rounded-(--radius-panel) px-4 py-2.5 text-[13px] text-(--muted)">
           <span role="status" className="min-w-0 flex-1 truncate">
             {files.busy.stopping ? "Stopping…" : files.busy.label}
             {files.busy.progress && <span className="tabular-nums"> {files.busy.progress}</span>}
@@ -523,7 +523,7 @@ export function Workspace({
         </div>
       )}
       {notice && (
-        <div role="alert" className="glass flex items-center gap-3 rounded-2xl px-4 py-2.5 text-[13px]">
+        <div role="alert" className="glass flex items-center gap-3 rounded-(--radius-panel) px-4 py-2.5 text-[13px]">
           <span className="flex-1 wrap-anywhere text-(--danger)">{notice}</span>
           <button type="button" onClick={() => setNotice(null)} className="pill h-[26px] text-xs hover:bg-(--hover)">
             Dismiss
@@ -577,7 +577,7 @@ function useSelection(path: string | undefined) {
 /** Back, forward and refresh for one pane. */
 function HistoryButtons({ directory }: { directory: Directory }) {
   return (
-    <div className="glass flex shrink-0 rounded-full p-0.5">
+    <div className="control flex shrink-0 rounded-(--radius-control) p-0.5">
       <button
         type="button"
         aria-label="Back"
@@ -633,7 +633,7 @@ function Breadcrumbs({ label, crumbs, onOpen }: { label: string; crumbs: Crumb[]
   return (
     <nav
       aria-label="Path"
-      className="glass flex h-9 min-w-[120px] flex-1 items-center gap-1 overflow-hidden rounded-full px-3.5 text-[13px]"
+      className="control flex h-9 min-w-[120px] flex-1 items-center gap-1 overflow-hidden rounded-(--radius-control) px-3.5 text-[13px]"
     >
       <button
         type="button"
@@ -693,7 +693,7 @@ function ToolbarButton({
       aria-pressed={pressed}
       title={label}
       onClick={onClick}
-      className={`pill glass relative w-8 shrink-0 justify-center p-0 ${pressed ? "text-(--accent)" : ""}`}
+      className={`pill control relative w-8 shrink-0 justify-center p-0 ${pressed ? "text-(--accent)" : ""}`}
     >
       {children}
       {badge && <span aria-hidden="true" className="absolute top-1 right-1 size-2 rounded-full bg-(--danger)" />}
