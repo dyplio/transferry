@@ -32,7 +32,7 @@ dirs = "7"
 jiff = { version = "1", default-features = false, features = ["std"] }
 keyring-core = "1"
 notify-debouncer-mini = "0.8"
-russh = "0.66"
+russh = "0.67"
 russh-sftp = "4"
 # Without the default features, because of chrono (RUSTSEC-2026-0543).
 rmcp = { version = "3.17", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
