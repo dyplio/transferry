@@ -36,7 +36,7 @@ russh = "0.66"
 russh-sftp = "4"
 # Without the default features, because of chrono (RUSTSEC-2026-0543).
 rmcp = { version = "3.17", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
-rpassword = "7"
+rpassword = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = "2.13"
