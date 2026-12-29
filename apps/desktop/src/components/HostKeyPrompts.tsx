@@ -20,7 +20,7 @@ function PromptCard({
         aria-modal="true"
         aria-labelledby="prompt-title"
         onKeyDown={(event) => event.key === "Escape" && onCancel()}
-        className={`card flex w-[380px] flex-col gap-3 rounded-[20px] p-[22px] ${danger ? "border-red-700/35" : ""}`}
+        className={`card flex w-[380px] flex-col gap-3 rounded-(--radius-dialog) p-[22px] ${danger ? "border-red-700/35" : ""}`}
       >
         {children}
       </section>
@@ -49,7 +49,7 @@ export function UnknownHostPrompt({
         You have never connected to <strong className="text-(--text)">{host}</strong> before. Compare this fingerprint
         with the one your server administrator gave you before you continue.
       </p>
-      <div className="rounded-[10px] bg-(--hover) px-3 py-2.5">
+      <div className="rounded-(--radius-item) bg-(--hover) px-3 py-2.5">
         <div className="mb-1 text-[11px] font-semibold text-(--muted)">Key fingerprint</div>
         <div className="font-mono text-xs break-all select-text">{fingerprint}</div>
       </div>
@@ -63,7 +63,7 @@ export function UnknownHostPrompt({
         <button
           type="button"
           onClick={onTrust}
-          className="pill h-[30px] bg-(--accent) text-white hover:bg-(--accent-hover)"
+          className="pill h-[30px] bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)"
         >
           Trust and connect
         </button>
@@ -98,7 +98,7 @@ export function ChangedHostKeyPrompt({
         expected after a server is reinstalled or a container is recreated. It can also mean someone is intercepting the
         connection.
       </p>
-      <dl className="flex flex-col gap-2 rounded-[10px] bg-red-500/[0.06] px-3 py-2.5">
+      <dl className="flex flex-col gap-2 rounded-(--radius-item) bg-(--danger-soft)/60 px-3 py-2.5">
         <div>
           <dt className="text-[11px] font-semibold text-(--muted)">Trusted key</dt>
           <dd className="text-xs wrap-anywhere select-text">{error.trustedAt}</dd>
@@ -112,7 +112,7 @@ export function ChangedHostKeyPrompt({
         <button
           type="button"
           onClick={onReplace}
-          className="pill h-[30px] border border-red-700/45 text-(--danger) hover:bg-red-500/10"
+          className="pill h-[30px] border border-(--danger-line) text-(--danger) hover:bg-(--danger-soft)"
         >
           Replace key and connect
         </button>
@@ -120,7 +120,7 @@ export function ChangedHostKeyPrompt({
           ref={cancelRef}
           type="button"
           onClick={onCancel}
-          className="pill h-[30px] bg-(--accent) text-white hover:bg-(--accent-hover)"
+          className="pill h-[30px] bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)"
         >
           Cancel
         </button>

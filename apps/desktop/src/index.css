@@ -26,6 +26,37 @@
   --danger: #b91c1c;
   --warning: #b45309;
   --success: #15803d;
+  --online: var(--color-green-600);
+  --danger-soft: --alpha(var(--color-red-500) / 10%);
+  --danger-line: --alpha(var(--color-red-700) / 45%);
+
+  /* What sits on top of a filled surface. */
+  --on-accent: #fff;
+  --on-danger: #fff;
+  --selection: var(--accent);
+  --on-selection: var(--on-accent);
+  --accent-shadow: 0 6px 16px rgb(3 105 161 / 0.35);
+
+  --input-bg: rgb(255 255 255 / 0.85);
+  /* The chosen part of a segmented switch. */
+  --segment-bg: #fff;
+  --folder-fill: #7dd3fc;
+  --folder-line: #0369a1;
+  --file-fill: #fff;
+  --file-line: #52525b;
+
+  /* Shape. Components take these instead of fixed values, so a style can replace the look as a whole. */
+  --gap: 10px;
+  --radius-panel: 16px;
+  --radius-window: 22px;
+  --radius-dialog: 20px;
+  --radius-popover: 16px;
+  /* Menus and the groups of the settings window. */
+  --radius-group: 12px;
+  /* Entries of a list and boxes inside a dialog. */
+  --radius-item: 10px;
+  --radius-row: 8px;
+  --radius-control: 999px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -50,6 +81,8 @@
     --danger: #f87171;
     --warning: #fbbf24;
     --success: #4ade80;
+    --input-bg: rgb(255 255 255 / 0.05);
+    --segment-bg: rgb(255 255 255 / 0.15);
   }
 }
 
@@ -112,6 +145,11 @@ input {
   box-shadow: var(--glass-shadow);
 }
 
+/* Buttons, fields and bars; with this style they are made of the same glass as the panels. */
+@utility control {
+  @apply glass;
+}
+
 /* Dialogs: more opaque, so text stays readable over the panes. */
 @utility card {
   background: var(--card-bg);
@@ -127,7 +165,7 @@ input {
   gap: 6px;
   height: 32px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   white-space: nowrap;
 }

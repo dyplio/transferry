@@ -19,7 +19,7 @@ export function DisconnectDialog({ server, transfers, onDisconnect, onCancel }: 
         aria-labelledby="disconnect-title"
         aria-describedby="disconnect-description"
         onKeyDown={(event) => event.key === "Escape" && onCancel()}
-        className="card flex w-[380px] flex-col gap-3 rounded-[20px] p-[22px]"
+        className="card flex w-[380px] flex-col gap-3 rounded-(--radius-dialog) p-[22px]"
       >
         <h2 id="disconnect-title" className="text-[17px] font-semibold wrap-anywhere">
           Disconnect from “{server}”?
@@ -42,7 +42,7 @@ export function DisconnectDialog({ server, transfers, onDisconnect, onCancel }: 
           <button
             type="button"
             onClick={onDisconnect}
-            className="pill h-[30px] bg-(--danger) text-white hover:opacity-90"
+            className="pill h-[30px] bg-(--danger) text-(--on-danger) hover:opacity-90"
           >
             Disconnect
           </button>

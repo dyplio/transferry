@@ -72,7 +72,7 @@ export function ServerManager({
       {/* The title bar is hidden on macOS; this strip keeps the window draggable. */}
       <div data-tauri-drag-region className="fixed inset-x-0 top-0 h-10" />
 
-      <div className="card flex h-full max-h-[560px] w-full max-w-[860px] overflow-hidden rounded-[22px]">
+      <div className="card flex h-full max-h-[560px] w-full max-w-[860px] overflow-hidden rounded-(--radius-window)">
         <aside aria-label="Saved servers" className="flex w-[250px] shrink-0 flex-col border-r border-(--line) p-3">
           <div className="mb-2 flex items-center gap-2 px-1.5">
             <div className="min-w-0 flex-1">
@@ -98,7 +98,7 @@ export function ServerManager({
                   aria-current={candidate.id === selected}
                   onClick={() => onSelect(candidate.id)}
                   onDoubleClick={() => onConnectTo(candidate.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-[10px] p-2 text-left ${
+                  className={`flex w-full items-center gap-2.5 rounded-(--radius-item) p-2 text-left ${
                     candidate.id === selected ? "bg-(--accent-soft)" : "hover:bg-(--hover)"
                   }`}
                 >
@@ -111,7 +111,7 @@ export function ServerManager({
               </li>
             ))}
             {selected === NEW_SERVER && (
-              <li className="flex items-center gap-2.5 rounded-[10px] bg-(--accent-soft) p-2 text-[13px] font-medium">
+              <li className="flex items-center gap-2.5 rounded-(--radius-item) bg-(--accent-soft) p-2 text-[13px] font-medium">
                 <PlusIcon size={18} className="shrink-0 text-(--accent)" />
                 New server
               </li>
@@ -128,7 +128,7 @@ export function ServerManager({
                   type="button"
                   aria-current={SSH_HOST + host.alias === selected}
                   onClick={() => onSelect(SSH_HOST + host.alias)}
-                  className={`flex w-full items-center gap-2.5 rounded-[10px] p-2 text-left ${
+                  className={`flex w-full items-center gap-2.5 rounded-(--radius-item) p-2 text-left ${
                     SSH_HOST + host.alias === selected ? "bg-(--accent-soft)" : "hover:bg-(--hover)"
                   }`}
                 >
@@ -209,7 +209,7 @@ export function ServerSheet({
               <select
                 value={sshAlias}
                 onChange={(event) => setSshAlias(event.target.value)}
-                className="h-[26px] min-w-0 flex-1 rounded-lg border border-(--line) bg-white/85 px-1.5 text-[13px] text-(--text) dark:bg-white/5"
+                className="h-[26px] min-w-0 flex-1 rounded-lg border border-(--line) bg-(--input-bg) px-1.5 text-[13px] text-(--text)"
               >
                 <option value="">None</option>
                 {offered.map((host) => (
@@ -579,7 +579,10 @@ function ServerForm({
     </label>
   );
   const errorBox = shownError && (
-    <p role="alert" className="rounded-[10px] bg-red-500/10 p-3 text-[13px] wrap-anywhere text-(--danger)">
+    <p
+      role="alert"
+      className="rounded-(--radius-item) bg-(--danger-soft) p-3 text-[13px] wrap-anywhere text-(--danger)"
+    >
       {shownError}
     </p>
   );
@@ -587,7 +590,7 @@ function ServerForm({
     <button
       type="submit"
       disabled={busy || !complete}
-      className="pill h-[30px] bg-(--accent) px-3.5 text-white hover:bg-(--accent-hover) disabled:opacity-50"
+      className="pill h-[30px] bg-(--accent) px-3.5 text-(--on-accent) hover:bg-(--accent-hover) disabled:opacity-50"
     >
       {busy ? "Connecting…" : "Connect"}
     </button>
@@ -619,7 +622,7 @@ function ServerForm({
   // The same head in the sheet and the popover, so both read as the same server.
   const head = (heading: string, line: string) => (
     <div className="flex items-center gap-3">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-(--accent-soft)">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-(--radius-item) bg-(--accent-soft)">
         <ServerIcon size={20} className="text-(--accent)" />
       </span>
       <div className="min-w-0">
@@ -639,7 +642,7 @@ function ServerForm({
         onSubmit={submit}
         onKeyDown={closeOnEscape}
         aria-labelledby="server-title"
-        className="card relative flex flex-col gap-3 rounded-2xl p-[18px]"
+        className="card relative flex flex-col gap-3 rounded-(--radius-popover) p-[18px]"
         style={{ background: "var(--sheet-bg)" }}
       >
         {head(title || "Unnamed server", missing ? `${capitalize(secretKind)} needed` : address(fields))}
@@ -707,7 +710,7 @@ function ServerForm({
             <label
               key={method}
               className={`cursor-default rounded-md px-3 py-0.5 has-focus-visible:ring-2 has-focus-visible:ring-(--accent)/30 ${
-                fields.auth === method ? "bg-white shadow-sm dark:bg-white/15" : ""
+                fields.auth === method ? "bg-(--segment-bg) shadow-sm" : ""
               }`}
             >
               <input
@@ -772,7 +775,7 @@ function ServerForm({
             <button
               type="button"
               onClick={() => void run(() => onRemove(server.id))}
-              className="pill h-[30px] border border-red-700/45 text-(--danger) hover:bg-red-500/10"
+              className="pill h-[30px] border border-(--danger-line) text-(--danger) hover:bg-(--danger-soft)"
             >
               Remove “{title}”
             </button>
@@ -788,7 +791,7 @@ function ServerForm({
           <button
             type="button"
             onClick={() => setConfirmingRemove(true)}
-            className="pill h-[30px] text-(--danger) hover:bg-red-500/10"
+            className="pill h-[30px] text-(--danger) hover:bg-(--danger-soft)"
           >
             Remove
           </button>
@@ -821,7 +824,7 @@ function ServerForm({
         onSubmit={submit}
         onKeyDown={closeOnEscape}
         aria-labelledby="server-title"
-        className="card flex w-full max-w-[500px] flex-col gap-3 rounded-[20px] p-[22px]"
+        className="card flex w-full max-w-[500px] flex-col gap-3 rounded-(--radius-dialog) p-[22px]"
         style={{ background: "var(--sheet-bg)" }}
       >
         {head(
@@ -875,7 +878,7 @@ function Input({
       {label}
       <input
         {...props}
-        className="h-[30px] rounded-lg border border-(--line) bg-white/85 px-2.5 text-[13px] text-(--text) outline-none focus:border-(--accent) focus:ring-2 focus:ring-(--accent)/30 dark:bg-white/5"
+        className="h-[30px] rounded-lg border border-(--line) bg-(--input-bg) px-2.5 text-[13px] text-(--text) outline-none focus:border-(--accent) focus:ring-2 focus:ring-(--accent)/30"
       />
       {hint && <span className="text-[11px] text-(--faint)">{hint}</span>}
     </label>

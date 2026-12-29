@@ -57,7 +57,7 @@ export function Sidebar({
   return (
     <aside
       data-tauri-drag-region
-      className="glass relative mt-11.5 flex w-[224px] shrink-0 flex-col rounded-2xl px-2.5 pt-3.5 pb-3.5"
+      className="glass relative mt-11.5 flex w-[224px] shrink-0 flex-col rounded-(--radius-panel) px-2.5 pt-3.5 pb-3.5"
     >
       {/* The panel starts below a row that lines up with the toolbar next to it, so the window buttons
           (`trafficLightPosition` in tauri.conf.json) sit on that row and not on the panel's edge.
@@ -84,7 +84,7 @@ export function Sidebar({
         {connections.map(({ id, title, label, tabs }) => (
           <div
             key={id}
-            className={`group flex items-center rounded-[10px] ${id === activeId ? "bg-(--accent-soft)" : "hover:bg-(--hover)"}`}
+            className={`group flex items-center rounded-(--radius-item) ${id === activeId ? "bg-(--accent-soft)" : "hover:bg-(--hover)"}`}
           >
             <button
               type="button"
@@ -113,7 +113,7 @@ export function Sidebar({
                 <span
                   role="img"
                   aria-label="Connected"
-                  className="size-2 shrink-0 rounded-full bg-green-600 group-hover:hidden group-focus-within:hidden"
+                  className="size-2 shrink-0 rounded-full bg-(--online) group-hover:hidden group-focus-within:hidden"
                 />
               )}
             </button>
@@ -122,7 +122,7 @@ export function Sidebar({
               aria-label={`Disconnect from ${title}`}
               title={tabs > 1 ? `Disconnect (closes ${tabs} tabs)` : "Disconnect"}
               onClick={() => onDisconnect(id)}
-              className="mr-1 hidden size-7 shrink-0 items-center justify-center rounded-full text-(--muted) group-hover:flex group-focus-within:flex hover:bg-(--hover) hover:text-(--danger)"
+              className="mr-1 hidden size-7 shrink-0 items-center justify-center rounded-(--radius-control) text-(--muted) group-hover:flex group-focus-within:flex hover:bg-(--hover) hover:text-(--danger)"
             >
               <PowerIcon size={14} />
             </button>
@@ -144,7 +144,7 @@ export function Sidebar({
                 <li
                   key={server.id}
                   data-server-row={server.id}
-                  className={`group flex items-center rounded-[10px] ${selected ? "bg-(--hover)" : "hover:bg-(--hover)"}`}
+                  className={`group flex items-center rounded-(--radius-item) ${selected ? "bg-(--hover)" : "hover:bg-(--hover)"}`}
                 >
                   <button
                     type="button"
@@ -177,7 +177,7 @@ export function Sidebar({
                       aria-label={`Connect to ${name}`}
                       title="Connect"
                       onClick={() => onConnectTo(server.id)}
-                      className={`mr-1 size-7 shrink-0 items-center justify-center rounded-full text-(--muted) group-hover:flex group-focus-within:flex hover:bg-(--hover) hover:text-(--accent) ${
+                      className={`mr-1 size-7 shrink-0 items-center justify-center rounded-(--radius-control) text-(--muted) group-hover:flex group-focus-within:flex hover:bg-(--hover) hover:text-(--accent) ${
                         selected ? "flex" : "hidden"
                       }`}
                     >
@@ -192,7 +192,7 @@ export function Sidebar({
       )}
 
       <div data-tauri-drag-region className="flex-1" />
-      <button type="button" onClick={() => onEdit()} className="pill glass w-full justify-center">
+      <button type="button" onClick={() => onEdit()} className="pill control w-full justify-center">
         <PlusIcon size={15} />
         New server…
       </button>
@@ -268,7 +268,7 @@ function RemoveServerDialog({
         aria-labelledby="remove-server-title"
         aria-describedby="remove-server-description"
         onKeyDown={(event) => event.key === "Escape" && onClose()}
-        className="card flex w-[380px] flex-col gap-3 rounded-[20px] p-[22px]"
+        className="card flex w-[380px] flex-col gap-3 rounded-(--radius-dialog) p-[22px]"
       >
         <h2 id="remove-server-title" className="text-[17px] font-semibold wrap-anywhere">
           Remove “{name}”?
@@ -278,7 +278,10 @@ function RemoveServerDialog({
           on the server itself.
         </p>
         {error && (
-          <p role="alert" className="rounded-[10px] bg-red-500/10 p-3 text-[13px] wrap-anywhere text-(--danger)">
+          <p
+            role="alert"
+            className="rounded-(--radius-item) bg-(--danger-soft) p-3 text-[13px] wrap-anywhere text-(--danger)"
+          >
             {error}
           </p>
         )}
@@ -297,7 +300,7 @@ function RemoveServerDialog({
             type="button"
             disabled={busy}
             onClick={() => void remove()}
-            className="pill h-[30px] bg-(--danger) text-white hover:opacity-90 disabled:opacity-50"
+            className="pill h-[30px] bg-(--danger) text-(--on-danger) hover:opacity-90 disabled:opacity-50"
           >
             Remove
           </button>

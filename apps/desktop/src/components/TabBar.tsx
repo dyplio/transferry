@@ -28,14 +28,14 @@ export function TabBar({ server, tabs, activeId, onSelect, onClose, onNew }: Pro
       <div
         role="tablist"
         aria-label={`Tabs of ${server}`}
-        className="glass flex min-w-0 flex-1 gap-0.5 rounded-full p-[3px]"
+        className="control flex min-w-0 flex-1 gap-0.5 rounded-(--radius-control) p-[3px]"
       >
         {tabs.map((tab) => {
           const selected = tab.id === activeId;
           return (
             <div
               key={tab.id}
-              className={`group relative flex min-w-0 max-w-[260px] flex-1 items-center rounded-full ${
+              className={`group relative flex min-w-0 max-w-[260px] flex-1 items-center rounded-(--radius-control) ${
                 selected ? "bg-(--card-bg) shadow-[0_1px_3px_rgb(15_23_42/0.14)]" : "hover:bg-(--hover)"
               }`}
             >
@@ -58,7 +58,7 @@ export function TabBar({ server, tabs, activeId, onSelect, onClose, onNew }: Pro
                 aria-label={`Close tab ${tab.name}`}
                 title={`Close tab (${closeTabShortcut})`}
                 onClick={() => onClose(tab.id)}
-                className={`absolute left-1.5 size-5 place-items-center rounded-full text-(--muted) hover:bg-(--line) hover:text-(--text) ${
+                className={`absolute left-1.5 size-5 place-items-center rounded-(--radius-control) text-(--muted) hover:bg-(--line) hover:text-(--text) ${
                   selected ? "grid" : "hidden group-hover:grid group-focus-within:grid"
                 }`}
               >
@@ -73,7 +73,7 @@ export function TabBar({ server, tabs, activeId, onSelect, onClose, onNew }: Pro
         aria-label={`New tab (${newTabShortcut})`}
         title={`New tab (${newTabShortcut})`}
         onClick={onNew}
-        className="pill glass size-[34px] shrink-0 justify-center p-0"
+        className="pill control size-[34px] shrink-0 justify-center p-0"
       >
         <PlusIcon size={16} />
       </button>

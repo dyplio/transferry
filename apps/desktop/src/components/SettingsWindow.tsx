@@ -112,7 +112,7 @@ export function SettingsWindow() {
 
       <div className="flex flex-col gap-4.5 px-5.5 pt-4.5 pb-5.5">
         {error && (
-          <p role="alert" className="rounded-[10px] bg-(--hover) px-3 py-2 text-(--danger)">
+          <p role="alert" className="rounded-(--radius-item) bg-(--hover) px-3 py-2 text-(--danger)">
             {error}
           </p>
         )}
@@ -235,7 +235,7 @@ function Group({ title, footnote, children }: { title?: string; footnote?: strin
   return (
     <section>
       {title && <h2 className="mx-1 mb-1.5 text-xs font-semibold text-(--muted)">{title}</h2>}
-      <div className="glass divide-y divide-(--line) overflow-hidden rounded-xl">{children}</div>
+      <div className="control divide-y divide-(--line) overflow-hidden rounded-(--radius-group)">{children}</div>
       {footnote && <p className="mx-1 mt-1.5 text-[11.5px] leading-snug text-(--muted)">{footnote}</p>}
     </section>
   );

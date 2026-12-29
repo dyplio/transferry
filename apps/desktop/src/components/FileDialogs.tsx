@@ -56,7 +56,7 @@ export function NameDialog({ request, onClose }: { request: NameRequest; onClose
         aria-labelledby="name-dialog-title"
         onSubmit={(event) => void onSubmit(event)}
         onKeyDown={(event) => event.key === "Escape" && onClose()}
-        className="card flex w-[380px] flex-col gap-3 rounded-[20px] p-[22px]"
+        className="card flex w-[380px] flex-col gap-3 rounded-(--radius-dialog) p-[22px]"
       >
         <h2 id="name-dialog-title" className="text-[17px] font-semibold">
           {title}
@@ -72,7 +72,7 @@ export function NameDialog({ request, onClose }: { request: NameRequest; onClose
             setName(event.target.value);
             setError(null);
           }}
-          className="h-9 rounded-[10px] border border-(--line) bg-(--hover) px-3 text-[13px] outline-none focus:border-(--accent)"
+          className="h-9 rounded-(--radius-item) border border-(--line) bg-(--hover) px-3 text-[13px] outline-none focus:border-(--accent)"
         />
         {(error || problem) && (
           <p role="alert" className="text-xs wrap-anywhere text-(--danger)">
@@ -86,7 +86,7 @@ export function NameDialog({ request, onClose }: { request: NameRequest; onClose
           <button
             type="submit"
             disabled={invalid || busy}
-            className="pill h-[30px] bg-(--accent) text-white hover:bg-(--accent-hover) disabled:opacity-40"
+            className="pill h-[30px] bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover) disabled:opacity-40"
           >
             {confirmLabel}
           </button>
@@ -122,7 +122,7 @@ export function DeleteDialog({ request, onClose }: { request: DeleteRequest; onC
         aria-labelledby="delete-title"
         aria-describedby="delete-description"
         onKeyDown={(event) => event.key === "Escape" && onClose()}
-        className="card flex w-[380px] flex-col gap-3 rounded-[20px] p-[22px]"
+        className="card flex w-[380px] flex-col gap-3 rounded-(--radius-dialog) p-[22px]"
       >
         <h2 id="delete-title" className="text-[17px] font-semibold wrap-anywhere">
           {skipsTrash ? `Delete ${subject} immediately?` : `Delete ${subject}?`}
@@ -134,7 +134,7 @@ export function DeleteDialog({ request, onClose }: { request: DeleteRequest; onC
             : "This happens on the server and cannot be undone."}
         </p>
         {names.length > 1 && (
-          <ul className="rounded-[10px] bg-(--hover) px-3 py-2 text-xs">
+          <ul className="rounded-(--radius-item) bg-(--hover) px-3 py-2 text-xs">
             {names.slice(0, SHOWN_NAMES).map((name) => (
               <li key={name} className="truncate">
                 {name}
@@ -160,7 +160,7 @@ export function DeleteDialog({ request, onClose }: { request: DeleteRequest; onC
               onClose();
               confirm();
             }}
-            className="pill h-[30px] bg-(--danger) text-white hover:opacity-90"
+            className="pill h-[30px] bg-(--danger) text-(--on-danger) hover:opacity-90"
           >
             Delete
           </button>

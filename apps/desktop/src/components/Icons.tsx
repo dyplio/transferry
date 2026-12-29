@@ -43,13 +43,13 @@ export const ServerIcon = (props: IconProps) => (
 );
 
 export const FolderIcon = (props: IconProps) => (
-  <Icon fill="#7dd3fc" stroke="#0369a1" strokeWidth={1.5} {...props}>
+  <Icon className="shrink-0 fill-(--folder-fill) stroke-(--folder-line)" strokeWidth={1.5} {...props}>
     <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
   </Icon>
 );
 
 export const FileIcon = (props: IconProps) => (
-  <Icon fill="#fff" stroke="#52525b" strokeWidth={1.5} {...props}>
+  <Icon className="shrink-0 fill-(--file-fill) stroke-(--file-line)" strokeWidth={1.5} {...props}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
     <path d="M14 3v5h5" />
   </Icon>
