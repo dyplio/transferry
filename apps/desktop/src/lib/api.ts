@@ -153,7 +153,7 @@ export interface DeletionProgress {
 
 export type ActivityLevel = "info" | "success" | "warning" | "error";
 
-/** One line of the activity log: connections, listings, transfers and errors. */
+/** One line of the activity log: connections, listings, transfers, what agents did and errors. */
 export interface ActivityEntry {
   id: number;
   /** Unix timestamp in milliseconds. */
@@ -163,7 +163,7 @@ export interface ActivityEntry {
   connection?: string;
   message: string;
   detail?: string;
-  /** Bytes moved, for finished transfers. */
+  /** Bytes moved, for finished transfers and what an agent read. */
   bytes?: number;
 }
 

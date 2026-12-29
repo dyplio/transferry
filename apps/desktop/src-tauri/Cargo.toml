@@ -16,6 +16,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { workspace = true, features = [] }
 
 [dependencies]
+transferry-agent-log.workspace = true
 transferry-core.workspace = true
 transferry-sftp.workspace = true
 transferry-transfer.workspace = true

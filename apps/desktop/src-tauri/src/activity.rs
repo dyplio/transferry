@@ -32,13 +32,15 @@ pub struct Entry {
     /// The error message or other details shown below the message.
     #[serde(skip_serializing_if = "Option::is_none")]
     detail: Option<String>,
-    /// Bytes moved, for finished transfers.
+    /// Bytes moved, for finished transfers and what an agent read.
     #[serde(skip_serializing_if = "Option::is_none")]
     bytes: Option<u64>,
 }
 
 /// What happened, as the code that observed it describes it.
 pub struct Event {
+    /// `None` for just now.
+    time: Option<SystemTime>,
     level: Level,
     connection: Option<String>,
     message: String,
@@ -49,12 +51,19 @@ pub struct Event {
 impl Event {
     pub fn new(level: Level, message: impl Into<String>) -> Self {
         Self {
+            time: None,
             level,
             connection: None,
             message: message.into(),
             detail: None,
             bytes: None,
         }
+    }
+
+    /// For what happened outside the app, which learns of it later.
+    pub fn at(mut self, time: SystemTime) -> Self {
+        self.time = Some(time);
+        self
     }
 
     pub fn connection(mut self, connection: impl Into<String>) -> Self {
@@ -107,11 +116,13 @@ struct LogState {
 }
 
 impl ActivityLog {
-    fn push(&self, event: Event, now: SystemTime) -> Entry {
+    pub(crate) fn push(&self, event: Event, now: SystemTime) -> Entry {
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let entry = Entry {
             id: state.next_id,
-            time: now
+            time: event
+                .time
+                .unwrap_or(now)
                 .duration_since(UNIX_EPOCH)
                 .map(|since| since.as_millis() as u64)
                 .unwrap_or(0),

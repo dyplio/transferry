@@ -31,6 +31,7 @@ Transferry aims to be a file transfer client that is:
 | FTP / FTPS | 📋 planned |
 | S3 and S3-compatible storage | 📋 planned |
 | Edit remote files in your local editor | 🚧 in progress |
+| Read-only access for AI agents (MCP server) | 🚧 in progress |
 | Finder integration (File Provider) | 💭 idea |
 
 ## Architecture
@@ -44,6 +45,7 @@ crates/
   transferry-sftp/      SFTP backend (pure Rust: russh + russh-sftp)
   transferry-testkit/   Conformance suite every backend must pass, in-memory backend for tests
   transferry-transfer/  Transfer queue: concurrency, progress, cancel, resume
+  transferry-agent-log/ Log of what AI agents did, written by the CLI and shown in the app
 docker/                 Test servers for the conformance suites
 docs/                   Architecture decisions and contributor guides
 ```
@@ -72,6 +74,23 @@ cargo test --workspace
 docker compose -f docker/compose.yml up -d
 TRANSFERRY_TEST_SFTP=1 cargo test -p transferry-sftp
 ```
+
+## Access for AI agents
+
+`transferry mcp` is an [MCP](https://modelcontextprotocol.io) server that lets an AI agent list folders and read text
+files in the folders you name, and nothing else. For example, with Claude Code:
+
+```bash
+transferry ls sftp://me@example.com/var/www   # once, to check and trust the host key
+claude mcp add my-server -- transferry --agent mcp sftp://me@example.com/var/www
+```
+
+It signs in with your SSH agent (`--agent`), a key without a passphrase (`--identity`) or what `~/.ssh/config` names
+for the host. Everything the agent asks for shows up in the desktop app's activity log.
+
+Share only folders whose contents the agent may see, as configuration files often hold passwords. The limits do not
+apply to an agent that can also run commands on your computer. See
+[ADR 0008](docs/adr/0008-read-only-mcp-server-for-agents.md) for the details.
 
 ## Contributing
 

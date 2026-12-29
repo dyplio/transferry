@@ -12,7 +12,8 @@ Tauri 2 desktop app (React + TypeScript + Tailwind) and a CLI.
   testing code above the protocol layer without a server.
 - `crates/transferry-transfer/` — transfer queue per connection (concurrency, progress events, cancel, resume). Only
   talks to `Backend`.
-- `apps/cli/` — `transferry` binary.
+- `crates/transferry-agent-log/` — log file of what AI agents did, written by `transferry mcp`, shown by the desktop app.
+- `apps/cli/` — `transferry` binary, including the MCP server for agents (`mcp.rs`, `shares.rs`; see ADR 0008).
 - `apps/desktop/` — Tauri app. Rust commands in `src-tauri/src/`, React UI in `src/`.
 - `docker/compose.yml` — test servers. `docs/adr/` — architecture decision records.
 
@@ -29,6 +30,7 @@ Tauri 2 desktop app (React + TypeScript + Tailwind) and a CLI.
 - Remote paths are `RemotePath`, never `std::path::Path` (Windows separators would leak into remote paths).
 - Map protocol errors onto `transferry_core::Error` variants; `NotFound` and `PermissionDenied` must be precise.
 - Never accept unknown or changed host keys without explicit user confirmation. Never log secrets or file contents.
+- Agents only get what `SharedServer` offers, never a `Backend`, and every request goes into the agent log.
 - A new backend is done when it passes `transferry_testkit::run_conformance` against a server in `docker/compose.yml`.
 - Idiomatic, direct Rust: no `unsafe`, no speculative abstraction layers, comments only for a non-obvious *why*.
 - Commits follow Conventional Commits.
