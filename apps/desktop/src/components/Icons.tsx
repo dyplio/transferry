@@ -193,3 +193,10 @@ export const AppearanceIcon = (props: IconProps) => (
     <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" />
   </Icon>
 );
+
+export const PencilIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4 20h4L19 9l-4-4L4 16z" />
+    <path d="m13.5 6.5 4 4" />
+  </Icon>
+);

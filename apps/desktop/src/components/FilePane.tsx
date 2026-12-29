@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useMemo, useRef } from "react";
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useMemo, useRef } from "react";
 import type { Directory } from "../hooks/useDirectory";
 import type { PaneId } from "../hooks/useDragAndDrop";
 import { usePersistentState } from "../hooks/usePersistentState";
@@ -13,7 +13,7 @@ import {
   type SortKey,
   sortEntries,
 } from "../lib/format";
-import { ChevronDownIcon, FileIcon, FolderIcon } from "./Icons";
+import { ChevronDownIcon, FileIcon, FolderIcon, PencilIcon } from "./Icons";
 import { Splitter } from "./Splitter";
 
 interface Props {
@@ -34,6 +34,10 @@ interface Props {
   onCommand: (command: PaneCommand) => void;
   /** ⌘ + double-click (Ctrl elsewhere) on a folder opens it in a new tab, as in Finder. */
   onOpenInNewTab?: (path: string) => void;
+  /** Paths of files open in another app, marked in their rows. */
+  editing?: Set<string>;
+  /** Shown at the right of the status line, e.g. what is open in other apps. */
+  statusAction?: ReactNode;
 }
 
 /** `open` opens the selected file in another app (⌘↓), `download` is a double-click on a file. */
@@ -69,6 +73,8 @@ export function FilePane({
   onContextMenu,
   onCommand,
   onOpenInNewTab,
+  editing,
+  statusAction,
 }: Props) {
   const anchor = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -333,6 +339,14 @@ export function FilePane({
                   <span className="flex min-w-0 items-center gap-2">
                     {entry.kind === "directory" ? <FolderIcon size={17} /> : <FileIcon size={17} />}
                     <span className="truncate">{entry.name}</span>
+                    {editing?.has(entry.path) && (
+                      <span
+                        title="Open in another app: saving uploads it"
+                        className={selected ? "" : "text-(--accent)"}
+                      >
+                        <PencilIcon size={13} />
+                      </span>
+                    )}
                   </span>
                   <span className={`text-right tabular-nums ${selected ? "" : "text-(--muted)"}`}>
                     {entry.kind === "file" && entry.size !== null ? formatSize(entry.size) : "—"}
@@ -353,9 +367,10 @@ export function FilePane({
         )}
       </div>
 
-      {status && !error && (
-        <div className="truncate border-t border-(--line) px-[18px] py-1.5 text-center text-[11px] text-(--muted) tabular-nums">
-          {status}
+      {((status && !error) || statusAction) && (
+        <div className="relative flex min-h-[29px] items-center justify-center border-t border-(--line) px-[18px] py-1.5 text-[11px] text-(--muted) tabular-nums">
+          <span className="truncate">{!error && status}</span>
+          {statusAction && <span className="absolute right-2.5">{statusAction}</span>}
         </div>
       )}
 

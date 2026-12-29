@@ -182,6 +182,30 @@ export interface Settings {
   uploadLimit: number;
 }
 
+/** A remote file open in a local app, whose saves are uploaded. */
+export interface EditInfo {
+  id: number;
+  connectionId: number;
+  remote: string;
+  name: string;
+  /** The copy on this computer. */
+  local: string;
+  state: "downloading" | "editing" | "uploading" | "conflict" | "failed";
+  /** The copy holds changes that are not on the server yet. */
+  unsaved: boolean;
+  /** Unix seconds of the last upload. */
+  uploaded: number | null;
+  failure: string | null;
+  /** For a conflict: what the server holds now, and the saved copy. */
+  serverSize: number | null;
+  serverModified: number | null;
+  localSize: number | null;
+  localModified: number | null;
+}
+
+/** What to do with a save when the file changed on the server meanwhile. */
+export type EditResolution = "replace" | "keep" | "openServerVersion";
+
 export const api = {
   connect: (request: ConnectRequest) => invoke<Session>("connect", { request }),
   /** Closes the connection with all of its tabs and stops its transfers. */
@@ -245,6 +269,14 @@ export const api = {
   ) => invoke<void>("download", { sessionId, remoteFiles, localDir, onConflict }),
   /** Opens a remote file in the app the system opens it with; saving it there uploads it again. */
   openRemoteFile: (sessionId: number, path: string) => invoke<void>("open_remote_file", { sessionId, path }),
+  listEdits: () => invoke<EditInfo[]>("list_edits"),
+  onEdits: (handler: (edits: EditInfo[]) => void): Promise<UnlistenFn> =>
+    listen<EditInfo[]>("edits", (event) => handler(event.payload)),
+  resolveEditConflict: (id: number, resolution: EditResolution) =>
+    invoke<void>("resolve_edit_conflict", { id, resolution }),
+  retryEditUpload: (id: number) => invoke<void>("retry_edit_upload", { id }),
+  /** Stops uploading saves; the copy is deleted unless it holds changes the server lacks. */
+  stopEditing: (id: number) => invoke<void>("stop_editing", { id }),
   /** Queues a failed or cancelled transfer again, continuing where it stopped. */
   retryTransfer: (
     connectionId: number,
