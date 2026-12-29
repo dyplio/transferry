@@ -26,7 +26,7 @@ Transferry aims to be a file transfer client that is:
 |---|---|
 | SFTP (password and private key, `known_hosts` verification) | 🚧 in progress |
 | Transfer queue with pause, resume and drag & drop | 🚧 in progress |
-| Folder transfers | 📋 planned |
+| Folder transfers | 🚧 in progress |
 | Saved connections with passwords in the system keychain | 🚧 in progress |
 | FTP / FTPS | 📋 planned |
 | S3 and S3-compatible storage | 📋 planned |
@@ -62,7 +62,7 @@ cd apps/desktop
 npm install
 npm run tauri dev
 
-# Command line client (`get -c` / `put -c` resume an interrupted transfer)
+# Command line client (`get -r` / `put -r` transfer folders, `-c` resumes an interrupted transfer)
 cargo run -p transferry-cli -- ls sftp://user@example.com/var/www
 
 # Unit tests

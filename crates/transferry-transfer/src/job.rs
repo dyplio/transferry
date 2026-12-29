@@ -7,14 +7,19 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt
 use tokio_util::sync::CancellationToken;
 use transferry_core::{Backend, Error, RemotePath, Result, WriteMode};
 
-use crate::{Job, Limits, OnConflict, RateLimit, Transfer, TransferEvent, TransferId};
+use crate::{Limits, OnConflict, RateLimit, Transfer, TransferEvent, TransferId};
 
 const CHUNK_SIZE: usize = 256 * 1024;
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+pub(crate) const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
 pub(crate) enum Outcome {
     Finished {
         transferred: u64,
+    },
+    /// Folders only: `failed` entries failed, the rest was transferred.
+    Incomplete {
+        transferred: u64,
+        failed: usize,
     },
     Skipped,
     /// The destination holds the first `transferred` bytes of the source.
@@ -25,19 +30,21 @@ pub(crate) enum Outcome {
 
 pub(crate) async fn run(
     backend: &dyn Backend,
-    job: &Job,
     limits: &Limits,
+    id: TransferId,
+    transfer: &Transfer,
+    on_conflict: OnConflict,
     pause: &CancellationToken,
     emit: impl Fn(TransferEvent),
 ) -> Result<Outcome> {
-    match &job.transfer {
+    match transfer {
         Transfer::Download { remote, local } => {
-            let progress = Progress::new(job.id, &limits.download, pause, emit);
-            download(backend, remote, local, job.on_conflict, progress).await
+            let progress = Progress::new(id, &limits.download, pause, emit);
+            download(backend, remote, local, on_conflict, progress).await
         }
         Transfer::Upload { local, remote } => {
-            let progress = Progress::new(job.id, &limits.upload, pause, emit);
-            upload(backend, local, remote, job.on_conflict, progress).await
+            let progress = Progress::new(id, &limits.upload, pause, emit);
+            upload(backend, local, remote, on_conflict, progress).await
         }
     }
 }
@@ -223,7 +230,7 @@ impl<'a, F: Fn(TransferEvent)> Progress<'a, F> {
 }
 
 /// Local IO errors do not name the file on their own.
-fn local_error(path: &Path, error: io::Error) -> Error {
+pub(crate) fn local_error(path: &Path, error: io::Error) -> Error {
     Error::Io(io::Error::new(error.kind(), format!("{}: {error}", path.display())))
 }
 

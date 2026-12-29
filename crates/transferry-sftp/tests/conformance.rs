@@ -6,9 +6,11 @@
 
 use std::env;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use transferry_core::{Backend, Error, RemotePath};
 use transferry_sftp::{Auth, SftpBackend, SftpConfig};
+use transferry_transfer::{OnConflict, Transfer, TransferEvent, Transfers};
 
 fn config(known_hosts: PathBuf) -> Option<SftpConfig> {
     env::var_os("TRANSFERRY_TEST_SFTP")?;
@@ -63,6 +65,62 @@ async fn passes_the_conformance_suite() {
     let scratch = RemotePath::parse(&env::var("TRANSFERRY_TEST_SFTP_DIR").unwrap_or("/upload".into())).unwrap();
     transferry_testkit::run_conformance(&backend, &scratch).await;
     backend.close().await.unwrap();
+}
+
+/// The transfer crate tests its logic in memory. This covers what a real server does differently, such as
+/// its answer to creating a folder that already exists.
+#[tokio::test]
+async fn transfers_a_folder_and_merges_it() {
+    let known_hosts = temp_known_hosts().with_file_name("known_hosts_folder");
+    let _ = std::fs::remove_file(&known_hosts);
+    let Some(config) = config(known_hosts) else {
+        return;
+    };
+    let backend: Arc<dyn Backend> = Arc::new(connect_trusting_first_use(config).await);
+    let upload_dir = env::var("TRANSFERRY_TEST_SFTP_DIR").unwrap_or("/upload".into());
+    let remote = RemotePath::parse(&format!("{upload_dir}/folder-{}", std::process::id())).unwrap();
+    let local = env::temp_dir().join(format!("transferry-sftp-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&local);
+    std::fs::create_dir_all(local.join("source/sub/empty")).unwrap();
+    let mut size = 0;
+    for n in 0..20 {
+        let data = vec![n as u8; n * 10_000];
+        size += data.len() as u64;
+        std::fs::write(local.join(format!("source/sub/{n}.bin")), data).unwrap();
+    }
+
+    let (transfers, mut events) = Transfers::new(backend.clone(), 3);
+    let upload = Transfer::Upload {
+        local: local.join("source"),
+        remote: remote.clone(),
+    };
+    let download = Transfer::Download {
+        remote: remote.clone(),
+        local: local.join("copy"),
+    };
+    // The second upload finds everything in place already.
+    for transfer in [upload.clone(), upload, download] {
+        transfers.enqueue_recursive(transfer, OnConflict::Overwrite, None);
+        let last = loop {
+            let event = events.recv().await.unwrap();
+            if event.is_final() {
+                break event;
+            }
+        };
+        assert!(
+            matches!(last, TransferEvent::Finished { transferred, .. } if transferred == size),
+            "{last:?}"
+        );
+    }
+    for n in 0..20 {
+        let copy = std::fs::read(local.join(format!("copy/sub/{n}.bin"))).unwrap();
+        assert!(copy == vec![n as u8; n * 10_000], "{n}.bin differs");
+    }
+    assert!(local.join("copy/sub/empty").is_dir());
+
+    backend.remove_all(&remote).await.unwrap();
+    backend.close().await.unwrap();
+    std::fs::remove_dir_all(local).unwrap();
 }
 
 #[tokio::test]

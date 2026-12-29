@@ -16,6 +16,7 @@ tokio = { workspace = true, features = ["io-util", "net", "sync"] }
 
 [dev-dependencies]
 transferry-testkit.workspace = true
+transferry-transfer.workspace = true
 rand = "0.10"
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "time"] }
 
