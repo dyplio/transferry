@@ -1,0 +1,28 @@
+[package]
+name = "transferry-s3"
+description = "S3 backend for Transferry, for Amazon S3 and compatible object stores"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+transferry-core.workspace = true
+async-trait.workspace = true
+aws-sdk-s3.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+mime_guess.workspace = true
+percent-encoding.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "sync"] }
+tokio-util.workspace = true
+
+[dev-dependencies]
+transferry-testkit.workspace = true
+aws-smithy-http-client = { version = "1", features = ["test-util"] }
+http = "1"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

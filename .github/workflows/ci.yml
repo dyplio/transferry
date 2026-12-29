@@ -86,6 +86,28 @@ jobs:
         env:
           TRANSFERRY_TEST_SFTP: 1
 
+  conformance-s3:
+    name: Conformance (S3)
+    runs-on: ubuntu-latest
+    services:
+      s3:
+        image: versity/versitygw:v1.12.0
+        env:
+          ROOT_ACCESS_KEY: transferry
+          ROOT_SECRET_KEY: transferry-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /tmp/vgw
+        ports:
+          - 7070:7070
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run conformance suite
+        run: cargo test -p transferry-s3 --test conformance
+        env:
+          TRANSFERRY_TEST_S3: 1
+
   deny:
     name: Licenses and advisories
     runs-on: ubuntu-latest

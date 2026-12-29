@@ -8,3 +8,13 @@ services:
       SFTP_USERS: transferry:transferry:1001:100:upload
     ports:
       - "2222:22"
+  s3:
+    image: versity/versitygw:v1.12.0
+    environment:
+      ROOT_ACCESS_KEY: transferry
+      ROOT_SECRET_KEY: transferry-secret
+      VGW_BACKEND: posix
+      # A folder that already exists in the image.
+      VGW_BACKEND_ARG: /tmp/vgw
+    ports:
+      - "7070:7070"

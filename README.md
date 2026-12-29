@@ -29,7 +29,7 @@ Transferry aims to be a file transfer client that is:
 | Folder transfers | 📋 planned |
 | Saved connections with passwords in the system keychain | 🚧 in progress |
 | FTP / FTPS | 📋 planned |
-| S3 and S3-compatible storage | 📋 planned |
+| S3 and S3-compatible storage (command line only so far) | 🚧 in progress |
 | Edit remote files in your local editor | 🚧 in progress |
 | Finder integration (File Provider) | 💭 idea |
 
@@ -41,6 +41,7 @@ apps/
   cli/                  `transferry` command line client
 crates/
   transferry-core/      Backend trait, paths, entries, errors, capabilities
+  transferry-s3/        S3 backend (official AWS SDK), for Amazon S3 and compatible services
   transferry-sftp/      SFTP backend (pure Rust: russh + russh-sftp)
   transferry-testkit/   Conformance suite every backend must pass, in-memory backend for tests
   transferry-transfer/  Transfer queue: concurrency, progress, cancel, resume
@@ -65,12 +66,16 @@ npm run tauri dev
 # Command line client (`get -c` / `put -c` resume an interrupted transfer)
 cargo run -p transferry-cli -- ls sftp://user@example.com/var/www
 
+# S3 takes the access key from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
+cargo run -p transferry-cli -- --endpoint https://fsn1.your-objectstorage.com --region fsn1 ls s3://bucket/photos
+
 # Unit tests
 cargo test --workspace
 
-# SFTP conformance suite against a local test server
+# Conformance suites against local test servers
 docker compose -f docker/compose.yml up -d
 TRANSFERRY_TEST_SFTP=1 cargo test -p transferry-sftp
+TRANSFERRY_TEST_S3=1 cargo test -p transferry-s3
 ```
 
 ## Contributing
