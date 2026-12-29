@@ -62,6 +62,10 @@ cd apps/desktop
 npm install
 npm run tauri dev
 
+# UI tests of the desktop app in Chromium, without a server
+npx playwright install chromium
+npm run test:ui
+
 # Command line client (`get -c` / `put -c` resume an interrupted transfer)
 cargo run -p transferry-cli -- ls sftp://user@example.com/var/www
 
