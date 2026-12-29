@@ -65,12 +65,10 @@ impl SftpConfig {
 
 impl SftpBackend {
     pub async fn connect(config: SftpConfig) -> Result<Self> {
-        let ssh_config = Arc::new(client::Config {
-            inactivity_timeout: None,
-            keepalive_interval: config.keepalive,
-            window_size: WINDOW_SIZE,
-            ..Default::default()
-        });
+        let mut ssh_config = client::Config::default();
+        ssh_config.inactivity_timeout = None;
+        ssh_config.keepalive_interval = config.keepalive;
+        ssh_config.window_size = WINDOW_SIZE;
         let verifier = HostKeyVerifier {
             host: config.host.clone(),
             port: config.port,
@@ -79,7 +77,7 @@ impl SftpBackend {
             replace_fingerprint: config.replace_fingerprint.clone(),
         };
 
-        let mut handle = client::connect(ssh_config, (config.host.as_str(), config.port), verifier).await?;
+        let mut handle = client::connect(Arc::new(ssh_config), (config.host.as_str(), config.port), verifier).await?;
         authenticate(&mut handle, &config).await?;
         let sftp = open_sftp(&handle).await?;
 

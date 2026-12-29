@@ -39,12 +39,11 @@ impl Fixture {
         let port = listener.local_addr().unwrap().port();
         known_hosts::learn_known_hosts_path("127.0.0.1", port, host_key.public_key(), home.join(".ssh/known_hosts"))
             .unwrap();
-        let config = Arc::new(server::Config {
-            auth_rejection_time: Duration::ZERO,
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            keys: vec![host_key],
-            ..Default::default()
-        });
+        let mut config = server::Config::default();
+        config.auth_rejection_time = Duration::ZERO;
+        config.auth_rejection_time_initial = Some(Duration::ZERO);
+        config.keys = vec![host_key];
+        let config = Arc::new(config);
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
                 let handler = SshSession {

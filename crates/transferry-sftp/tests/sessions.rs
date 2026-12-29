@@ -38,12 +38,11 @@ async fn start_server(name: &str, max_sessions: usize) -> (SftpConfig, Arc<Seen>
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     known_hosts::learn_known_hosts_path("127.0.0.1", port, host_key.public_key(), &known_hosts).unwrap();
-    let config = Arc::new(server::Config {
-        auth_rejection_time: Duration::ZERO,
-        auth_rejection_time_initial: Some(Duration::ZERO),
-        keys: vec![host_key],
-        ..Default::default()
-    });
+    let mut config = server::Config::default();
+    config.auth_rejection_time = Duration::ZERO;
+    config.auth_rejection_time_initial = Some(Duration::ZERO);
+    config.keys = vec![host_key];
+    let config = Arc::new(config);
 
     let seen = Arc::new(Seen::default());
     let server_seen = seen.clone();
